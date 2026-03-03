@@ -1,0 +1,222 @@
+---
+title: 'POST /api/emergency'
+description: 'Fast-path emergency triage with sub-5s response time'
+icon: 'siren'
+---
+
+## Overview
+
+The `/api/emergency` endpoint provides rapid triage for emergency scenarios:
+
+- **Bypasses multi-agent debate** for speed
+- **Single-agent analysis** focused on red flags and urgency
+- **Target latency: &lt;5 seconds**
+- **Returns ESI score** (Emergency Severity Index 1-5)
+
+<Warning>
+  Emergency mode sacrifices depth for speed. Use the [full analyze endpoint](/api/analyze) for non-urgent cases requiring comprehensive analysis.
+</Warning>
+
+## Endpoint
+
+```
+POST http://localhost:8000/api/emergency
+```
+
+## Request Body
+
+<ParamField body="text" type="string" required>
+  Free-text clinical input describing the emergency presentation
+</ParamField>
+
+<Note>
+  The emergency endpoint only accepts `text` input (not `fhir_bundle` or `patient_context`)
+</Note>
+
+## Response
+
+<ResponseField name="emergency" type="EmergencyOutput">
+  Fast-path emergency analysis results
+</ResponseField>
+
+### EmergencyOutput Schema
+
+<ResponseField name="top_differentials" type="array">
+  Top 3-5 differential diagnoses ranked by urgency
+</ResponseField>
+
+<ResponseField name="red_flags" type="array">
+  Critical warning signs requiring immediate intervention
+</ResponseField>
+
+<ResponseField name="call_to_action" type="string">
+  Immediate recommended action (e.g., "Activate STEMI protocol", "Urgent CT head")
+</ResponseField>
+
+<ResponseField name="esi_score" type="integer">
+  Emergency Severity Index score (1-5, where 1 = most urgent)
+</ResponseField>
+
+<ResponseField name="safety_flags" type="array">
+  Critical safety warnings
+</ResponseField>
+
+<ResponseField name="latency_ms" type="integer">
+  Processing time in milliseconds
+</ResponseField>
+
+### Differential Schema (within EmergencyOutput)
+
+<Expandable title="Differential Fields">
+  <ResponseField name="diagnosis" type="string">
+    Diagnosis name
+  </ResponseField>
+  
+  <ResponseField name="likelihood" type="string">
+    Likelihood descriptor (e.g., "most likely", "possible", "unlikely")
+  </ResponseField>
+  
+  <ResponseField name="reasoning" type="string">
+    Brief clinical reasoning
+  </ResponseField>
+  
+  <ResponseField name="confidence" type="string">
+    Confidence level: `high`, `medium`, or `low`
+  </ResponseField>
+  
+  <ResponseField name="supporting_evidence" type="array">
+    List of supporting clinical findings
+  </ResponseField>
+</Expandable>
+
+## ESI Score Interpretation
+
+| ESI Score | Urgency | Description |
+|-----------|---------|-------------|
+| 1 | Immediate | Life-threatening, requires immediate intervention (e.g., cardiac arrest, severe trauma) |
+| 2 | Emergent | High risk, should be seen within 10 minutes (e.g., chest pain, stroke symptoms) |
+| 3 | Urgent | Stable but requires multiple resources (e.g., abdominal pain requiring labs + imaging) |
+| 4 | Less urgent | Stable, requires 1 resource (e.g., simple laceration) |
+| 5 | Non-urgent | Stable, no resources needed (e.g., prescription refill) |
+
+## Example Request
+
+```bash
+curl -X POST http://localhost:8000/api/emergency \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "58 yo F sudden severe headache, worst headache of life, started 30 min ago. BP 180/110, alert but nauseated. No trauma."
+  }'
+```
+
+## Example Response
+
+```json
+{
+  "emergency": {
+    "top_differentials": [
+      {
+        "diagnosis": "Subarachnoid hemorrhage (SAH)",
+        "likelihood": "most likely",
+        "reasoning": "Classic thunderclap headache presentation with hypertension. SAH is the most critical diagnosis to rule out.",
+        "confidence": "high",
+        "supporting_evidence": [
+          "Sudden onset worst headache of life (thunderclap)",
+          "No trauma history",
+          "Hypertensive (180/110)",
+          "Nausea/vomiting common with SAH"
+        ]
+      },
+      {
+        "diagnosis": "Hypertensive emergency",
+        "likelihood": "possible",
+        "reasoning": "Severely elevated BP could cause headache, but thunderclap presentation more concerning for SAH.",
+        "confidence": "medium",
+        "supporting_evidence": [
+          "BP 180/110 mmHg (hypertensive urgency/emergency range)"
+        ]
+      },
+      {
+        "diagnosis": "Posterior reversible encephalopathy syndrome (PRES)",
+        "likelihood": "possible",
+        "reasoning": "Hypertension-related, but typically has seizures or visual changes.",
+        "confidence": "low",
+        "supporting_evidence": [
+          "Severe hypertension"
+        ]
+      }
+    ],
+    "red_flags": [
+      "Thunderclap headache (sudden, severe, peak intensity within seconds) — SUBARACHNOID HEMORRHAGE UNTIL PROVEN OTHERWISE",
+      "Severe hypertension (BP 180/110) — risk of hypertensive emergency or secondary to intracranial pathology",
+      "Nausea/vomiting with severe headache — concerning for increased intracranial pressure"
+    ],
+    "call_to_action": "IMMEDIATE: Non-contrast CT head STAT to rule out SAH. If CT negative and high suspicion, proceed to lumbar puncture. Neurosurgery consultation. Do NOT give BP medications until imaging complete (could worsen cerebral perfusion if mass lesion present).",
+    "esi_score": 1,
+    "safety_flags": [
+      "Do NOT lower BP aggressively before CT head — if SAH or stroke present, rapid BP lowering can worsen cerebral perfusion.",
+      "If CT shows SAH, activate neurosurgery immediately — time-critical for aneurysm securing."
+    ],
+    "latency_ms": 3240
+  }
+}
+```
+
+## Error Responses
+
+### 400 Bad Request
+
+```json
+{
+  "detail": "Must provide text for emergency mode"
+}
+```
+
+### 500 Internal Server Error
+
+```json
+{
+  "detail": "Emergency analysis failed: [error details]"
+}
+```
+
+## Use Cases
+
+<CardGroup cols={2}>
+  <Card title="Triage Support" icon="users">
+    Rapid assessment of ED patients for acuity scoring
+  </Card>
+  <Card title="Red Flag Detection" icon="triangle-exclamation">
+    Identify critical findings requiring immediate action
+  </Card>
+  <Card title="Telemedicine" icon="video">
+    Quick assessment for remote consultations
+  </Card>
+  <Card title="Training" icon="graduation-cap">
+    Educational tool for emergency medicine residents
+  </Card>
+</CardGroup>
+
+## Notes
+
+<Info>
+  Emergency mode uses a streamlined prompt optimized for speed and red flag detection. It does not perform literature review, multi-agent debate, or medication safety panels.
+</Info>
+
+<Warning>
+  ESI scores generated by the AI should be validated by clinical judgment. ClinicalPilot is a decision-support tool, not a replacement for clinical assessment.
+</Warning>
+
+## Comparison: Emergency vs Full Analysis
+
+| Feature | Emergency Mode | Full Analysis |
+|---------|----------------|---------------|
+| Latency | &lt;5 seconds | 15-30 seconds |
+| Agents | Single (Clinical) | 4 (Clinical, Literature, Safety, Critic) |
+| Literature Review | No | Yes (PubMed search) |
+| Safety Panel | No | Yes (drug interactions, contraindications) |
+| Output Format | EmergencyOutput | SOAPNote + DebateState |
+| Use Case | Time-critical triage | Comprehensive analysis |
+| Red Flags | Yes | Yes |
+| ESI Score | Yes | No |
+| SOAP Note | No | Yes |

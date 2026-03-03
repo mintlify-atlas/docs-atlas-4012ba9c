@@ -1,0 +1,659 @@
+---
+title: Installation
+description: Complete setup guide for ClinicalPilot with all dependencies, API keys, and platform-specific instructions
+---
+
+## Prerequisites
+
+<CardGroup cols={3}>
+  <Card title="Python 3.10+" icon="python">
+    **Required**
+    
+    [python.org](https://python.org) or `brew install python@3.12`
+  </Card>
+  <Card title="Git 2.x+" icon="git">
+    **Required**
+    
+    `brew install git` or [git-scm.com](https://git-scm.com)
+  </Card>
+  <Card title="Ollama" icon="cube">
+    **Optional**
+    
+    Only for local LLM (MedGemma)
+  </Card>
+</CardGroup>
+
+## Quick Install (5 Minutes)
+
+<Steps>
+  <Step title="Clone Repository">
+    ```bash
+    git clone <your-repo-url> clinicalpilot
+    cd clinicalpilot
+    ```
+  </Step>
+
+  <Step title="Create Virtual Environment">
+    <CodeGroup>
+      ```bash macOS / Linux
+      python3 -m venv venv
+      source venv/bin/activate
+      ```
+
+      ```bash Windows
+      python -m venv venv
+      venv\Scripts\activate
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Install Dependencies">
+    ```bash
+    pip install --upgrade pip
+    pip install -r requirements.txt
+    ```
+
+    <Warning>
+      This downloads ~560MB for the spaCy language model. On some systems, `spacy download` fails — see troubleshooting below.
+    </Warning>
+  </Step>
+
+  <Step title="Install SpaCy Model">
+    The PHI anonymization layer requires a spaCy language model. Install directly via pip:
+
+    ```bash
+    pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.7.1/en_core_web_lg-3.7.1-py3-none-any.whl
+    ```
+
+    <Note>
+      For a smaller model (~12MB vs 560MB), use `en_core_web_sm` and set `SPACY_MODEL=en_core_web_sm` in `.env`
+    </Note>
+  </Step>
+
+  <Step title="Configure Environment">
+    ```bash
+    cp .env.example .env
+    # Edit .env with your API keys
+    ```
+
+    **Minimum required**:
+    ```bash
+    OPENAI_API_KEY=sk-your-key-here
+    NCBI_EMAIL=your-email@example.com
+    ```
+  </Step>
+
+  <Step title="Run the Server">
+    ```bash
+    python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+    ```
+
+    Open [http://localhost:8000](http://localhost:8000)
+  </Step>
+</Steps>
+
+## Detailed Dependencies
+
+### Core Framework
+
+```bash
+fastapi==0.115.0
+uvicorn[standard]==0.30.0
+python-multipart==0.0.9
+python-dotenv==1.0.1
+pydantic==2.9.0
+pydantic-settings==2.5.0
+certifi  # macOS SSL fix
+```
+
+### LLM & Agents
+
+```bash
+openai==1.50.0
+groq>=0.9.0  # For AI Chat
+langchain==0.3.0
+langchain-openai==0.2.0
+langchain-community==0.3.0
+```
+
+### Vector DB & Embeddings
+
+```bash
+lancedb==0.13.0
+sentence-transformers==3.1.0
+```
+
+<Note>
+  LanceDB is embedded/serverless — no separate database server required. It auto-creates at `data/lancedb/` on first run.
+</Note>
+
+### Document Parsing
+
+```bash
+PyPDF2==3.0.1
+unstructured==0.15.0
+```
+
+### PHI Anonymization
+
+```bash
+presidio-analyzer==2.2.355
+presidio-anonymizer==2.2.355
+spacy==3.7.0
+# Then: pip install en_core_web_lg (see above)
+```
+
+### External APIs
+
+```bash
+biopython==1.84  # PubMed E-utilities
+httpx==0.27.0
+aiohttp==3.10.0
+```
+
+### Observability
+
+```bash
+langsmith==0.1.120
+```
+
+## API Keys Setup
+
+### OpenAI (Required)
+
+<Steps>
+  <Step title="Get API Key">
+    1. Go to [platform.openai.com/api-keys](https://platform.openai.com/api-keys)
+    2. Create a new API key
+    3. Copy the key (starts with `sk-`)
+  </Step>
+
+  <Step title="Add to .env">
+    ```bash
+    OPENAI_API_KEY=sk-your-key-here
+    OPENAI_MODEL=gpt-4o
+    OPENAI_FAST_MODEL=gpt-4o-mini
+    ```
+
+    <Info>
+      - `gpt-4o` is used for Clinical, Safety, Critic, and Synthesizer agents
+      - `gpt-4o-mini` is used for Literature agent (faster, cheaper)
+    </Info>
+  </Step>
+</Steps>
+
+### Groq (Required for AI Chat)
+
+<Steps>
+  <Step title="Get API Key">
+    1. Go to [console.groq.com/keys](https://console.groq.com/keys)
+    2. Create a free API key
+    3. Copy the key (starts with `gsk_`)
+  </Step>
+
+  <Step title="Add to .env">
+    ```bash
+    GROQ_API_KEY=gsk_your-key-here
+    GROQ_MODEL=llama-3.3-70b-versatile
+    ```
+
+    <Warning>
+      Without this key, the `/api/chat` endpoint returns 503. The rest of the app works fine.
+    </Warning>
+  </Step>
+</Steps>
+
+### PubMed / NCBI (Recommended)
+
+<Steps>
+  <Step title="Register">
+    1. Go to [ncbi.nlm.nih.gov/account](https://www.ncbi.nlm.nih.gov/account/)
+    2. Create a free account
+    3. Navigate to Settings → API Key Management → Create API Key
+  </Step>
+
+  <Step title="Add to .env">
+    ```bash
+    NCBI_EMAIL=your-email@example.com
+    NCBI_API_KEY=your-key-here
+    ```
+
+    <Info>
+      **Without an API key**: PubMed limits you to 3 requests/second
+      
+      **With an API key**: 10 requests/second
+    </Info>
+  </Step>
+</Steps>
+
+### LangSmith (Optional — Observability)
+
+<Steps>
+  <Step title="Sign Up">
+    1. Go to [smith.langchain.com](https://smith.langchain.com/)
+    2. Sign up (free tier available)
+    3. Create an API key
+  </Step>
+
+  <Step title="Add to .env">
+    ```bash
+    LANGSMITH_API_KEY=lsv2_your-key-here
+    LANGCHAIN_TRACING_V2=true
+    LANGCHAIN_PROJECT=clinicalpilot
+    ```
+
+    <Check>
+      With LangSmith enabled, you get:
+      - Real-time agent call tracing
+      - Token usage per agent
+      - Latency breakdown
+      - Debate round visualization
+    </Check>
+  </Step>
+</Steps>
+
+### FDA API (Optional)
+
+<Steps>
+  <Step title="Request Key">
+    1. Go to [open.fda.gov/apis/authentication](https://open.fda.gov/apis/authentication/)
+    2. Request an API key (instant approval)
+  </Step>
+
+  <Step title="Add to .env">
+    ```bash
+    FDA_API_KEY=your-key-here
+    ```
+
+    <Note>
+      Works without a key but has lower rate limits (240 requests/minute vs 1000 with key).
+    </Note>
+  </Step>
+</Steps>
+
+## Data Downloads
+
+### DrugBank Open Data (Optional)
+
+<Steps>
+  <Step title="Download">
+    1. Go to [go.drugbank.com/releases/latest#open-data](https://go.drugbank.com/releases/latest#open-data)
+    2. Create a free account
+    3. Download **DrugBank Vocabulary** CSV
+  </Step>
+
+  <Step title="Place in Data Directory">
+    ```bash
+    cp ~/Downloads/drugbank_vocabulary.csv data/drugbank/
+    ```
+
+    <Warning>
+      If you skip this step, the system still works — it uses FDA API and RxNorm for safety checks instead. DrugBank adds offline drug name resolution.
+    </Warning>
+  </Step>
+</Steps>
+
+### Sample FHIR Data (Included)
+
+The repo includes sample FHIR R4 bundles:
+
+```bash
+data/sample_fhir/
+├── stemi_case.json
+├── stroke_case.json
+└── pe_case.json
+```
+
+To add your own:
+
+```bash
+# Export FHIR R4 Bundle JSON from your EHR
+# Place in data/sample_fhir/
+cp ~/Downloads/patient_bundle.json data/sample_fhir/
+
+# Upload via API
+curl -X POST http://localhost:8000/api/upload/fhir \
+  -H "Content-Type: application/json" \
+  -d @data/sample_fhir/patient_bundle.json
+```
+
+## Local LLM Setup (Optional — MedGemma via Ollama)
+
+<Steps>
+  <Step title="Install Ollama">
+    <CodeGroup>
+      ```bash macOS
+      brew install ollama
+      ```
+
+      ```bash Linux
+      curl -fsSL https://ollama.ai/install.sh | sh
+      ```
+
+      ```bash Windows
+      # Download from https://ollama.ai/download
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Start Ollama Server">
+    ```bash
+    ollama serve
+    # Runs on http://localhost:11434 by default
+    ```
+  </Step>
+
+  <Step title="Pull MedGemma Model">
+    <CodeGroup>
+      ```bash 9B Version (Recommended)
+      # ~5GB download, needs 16GB RAM
+      ollama pull medgemma2:9b
+      ```
+
+      ```bash 27B Version (High Performance)
+      # ~15GB download, needs 32GB+ RAM
+      ollama pull medgemma2:27b
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Configure .env">
+    ```bash
+    USE_LOCAL_LLM=true
+    OLLAMA_BASE_URL=http://localhost:11434
+    OLLAMA_MODEL=medgemma2:9b
+    ```
+
+    <Info>
+      **Fallback behavior**: If Ollama is unreachable, the system automatically falls back to OpenAI.
+    </Info>
+  </Step>
+</Steps>
+
+## LanceDB Initialization
+
+LanceDB is serverless/embedded — no separate server needed.
+
+<Steps>
+  <Step title="Auto-Creation">
+    The vector store auto-creates at `data/lancedb/` on first run. No manual setup required.
+  </Step>
+
+  <Step title="Manual Initialization (Optional)">
+    ```bash
+    python -m backend.rag.lancedb_store --init
+    ```
+  </Step>
+
+  <Step title="Add Custom Medical Documents">
+    ```bash
+    # Place PDF/TXT files in data/rag_documents/
+    mkdir -p data/rag_documents
+    cp ~/medical_papers/*.pdf data/rag_documents/
+
+    # Ingest into vector store
+    python -m backend.rag.lancedb_store --ingest data/rag_documents/
+    ```
+  </Step>
+</Steps>
+
+## Running the Application
+
+### Development Mode
+
+```bash
+# With auto-reload on code changes
+python -m uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+### Production Mode
+
+```bash
+# Multi-worker for production
+python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --workers 4
+```
+
+### Docker (Optional)
+
+```bash
+docker-compose up --build
+```
+
+## Verification Checklist
+
+After installation, verify everything works:
+
+<Steps>
+  <Step title="Health Check">
+    ```bash
+    curl http://localhost:8000/api/health
+    ```
+
+    Expected:
+    ```json
+    {
+      "status": "ok",
+      "service": "clinicalpilot",
+      "version": "1.0.0",
+      "model": "gpt-4o",
+      "local_llm": false
+    }
+    ```
+  </Step>
+
+  <Step title="Test AI Chat">
+    ```bash
+    curl -X POST http://localhost:8000/api/chat \
+      -H "Content-Type: application/json" \
+      -d '{"messages": [{"role": "user", "content": "What are red flags for chest pain?"}]}'
+    ```
+  </Step>
+
+  <Step title="Test Analysis Pipeline">
+    ```bash
+    curl -X POST http://localhost:8000/api/analyze \
+      -H "Content-Type: application/json" \
+      -d '{"text": "45-year-old male with acute chest pain radiating to left arm, diaphoresis, SOB. Hx HTN, DM2. Meds: metformin 1000mg BID, lisinopril 20mg daily."}'
+    ```
+
+    <Warning>
+      This takes ~100 seconds. Returns full SOAP note + debate state + safety panel.
+    </Warning>
+  </Step>
+
+  <Step title="Test Emergency Mode">
+    ```bash
+    curl -X POST http://localhost:8000/api/emergency \
+      -H "Content-Type: application/json" \
+      -d '{"text": "Unconscious, no pulse, CPR in progress"}'
+    ```
+
+    Returns in &lt;5 seconds with ESI score + differentials + red flags.
+  </Step>
+
+  <Step title="Check API Docs">
+    Open [http://localhost:8000/docs](http://localhost:8000/docs) for interactive API documentation.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="ModuleNotFoundError: No module named 'backend'">
+    Ensure you're running from the project root:
+    
+    ```bash
+    cd /path/to/clinicalpilot
+    python -m uvicorn backend.main:app --reload
+    ```
+  </Accordion>
+
+  <Accordion title="Presidio / SpaCy Errors">
+    Force reinstall and use direct pip install for the model:
+    
+    ```bash
+    pip install presidio-analyzer presidio-anonymizer --force-reinstall
+    pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.7.1/en_core_web_lg-3.7.1-py3-none-any.whl
+    ```
+    
+    If issues persist, use the smaller model:
+    
+    ```bash
+    pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.7.1/en_core_web_sm-3.7.1-py3-none-any.whl
+    echo "SPACY_MODEL=en_core_web_sm" >> .env
+    ```
+  </Accordion>
+
+  <Accordion title="macOS SSL Certificate Errors">
+    The app auto-patches SSL using certifi. If you still see `CERTIFICATE_VERIFY_FAILED`:
+    
+    ```bash
+    # Option 1: Run macOS certificate installer (recommended)
+    /Applications/Python\ 3.12/Install\ Certificates.command
+    
+    # Option 2: Reinstall certifi
+    pip install certifi --upgrade
+    ```
+  </Accordion>
+
+  <Accordion title="LanceDB Import Errors">
+    ```bash
+    pip install lancedb --upgrade
+    ```
+  </Accordion>
+
+  <Accordion title="OPENAI_API_KEY not set">
+    ```bash
+    cp .env.example .env
+    # Edit .env and add your OpenAI API key
+    nano .env
+    ```
+  </Accordion>
+
+  <Accordion title="Port 8000 Already in Use">
+    Find and kill the process:
+    
+    ```bash
+    lsof -ti:8000 | xargs kill -9
+    ```
+    
+    Or use a different port:
+    
+    ```bash
+    python -m uvicorn backend.main:app --reload --port 8001
+    ```
+  </Accordion>
+
+  <Accordion title="Ollama Connection Refused">
+    Make sure Ollama is running:
+    
+    ```bash
+    ollama serve
+    # Check it's accessible
+    curl http://localhost:11434/api/tags
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Platform-Specific Notes
+
+<Tabs>
+  <Tab title="macOS (Apple Silicon)">
+    ### macOS M1/M2/M3
+
+    - All dependencies work natively on Apple Silicon
+    - Ollama runs natively with Metal acceleration
+    - SpaCy large model may take a few minutes to download
+    - **SSL certificate fix**: The app auto-patches using `certifi`, but you can also run:
+      ```bash
+      /Applications/Python\ 3.12/Install\ Certificates.command
+      ```
+  </Tab>
+
+  <Tab title="macOS (Intel)">
+    ### macOS Intel
+
+    - Same as Apple Silicon
+    - Ollama uses CPU only (no GPU acceleration)
+    - Same SSL certificate note applies
+  </Tab>
+
+  <Tab title="Linux">
+    ### Ubuntu/Debian
+
+    Install system packages for PDF parsing:
+
+    ```bash
+    sudo apt-get update
+    sudo apt-get install -y poppler-utils tesseract-ocr libmagic1
+    ```
+  </Tab>
+
+  <Tab title="Windows">
+    ### Windows 10/11
+
+    - Use PowerShell or WSL2
+    - For Presidio on Windows, you may need Visual C++ Build Tools:
+      
+      Download from [visualstudio.microsoft.com/visual-cpp-build-tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+  </Tab>
+</Tabs>
+
+## Environment Variables Reference
+
+| Variable | Required | Default | Description |
+|----------|----------|---------|-------------|
+| `OPENAI_API_KEY` | Yes | - | OpenAI API key for GPT-4o/4o-mini |
+| `OPENAI_MODEL` | No | `gpt-4o` | Model for main agents |
+| `OPENAI_FAST_MODEL` | No | `gpt-4o-mini` | Model for Literature agent |
+| `GROQ_API_KEY` | No* | - | Groq API key for AI Chat |
+| `GROQ_MODEL` | No | `llama-3.3-70b-versatile` | Groq model name |
+| `USE_LOCAL_LLM` | No | `false` | Use Ollama/MedGemma |
+| `OLLAMA_BASE_URL` | No | `http://localhost:11434` | Ollama server URL |
+| `OLLAMA_MODEL` | No | `medgemma2:9b` | Ollama model name |
+| `NCBI_EMAIL` | Yes** | - | Email for PubMed API |
+| `NCBI_API_KEY` | No | - | PubMed API key (10 req/s vs 3) |
+| `LANGSMITH_API_KEY` | No | - | LangSmith tracing key |
+| `LANGCHAIN_TRACING_V2` | No | `false` | Enable LangSmith tracing |
+| `LANGCHAIN_PROJECT` | No | `clinicalpilot` | LangSmith project name |
+| `FDA_API_KEY` | No | - | FDA API key (higher limits) |
+| `LANCEDB_PATH` | No | `data/lancedb` | Vector store directory |
+| `DRUGBANK_CSV_PATH` | No | `data/drugbank/drugbank_vocabulary.csv` | DrugBank data file |
+| `SPACY_MODEL` | No | `en_core_web_lg` | SpaCy model for PHI detection |
+| `LOG_LEVEL` | No | `INFO` | Logging level |
+| `CORS_ORIGINS` | No | `["*"]` | CORS allowed origins |
+| `EMERGENCY_TIMEOUT_SEC` | No | `5` | Emergency mode timeout |
+| `MAX_DEBATE_ROUNDS` | No | `3` | Max debate iterations |
+
+<Note>
+  \* Required only for AI Chat feature
+  
+  \*\* Required by NCBI for E-utilities access
+</Note>
+
+## Updating
+
+To update ClinicalPilot:
+
+```bash
+git pull
+pip install -r requirements.txt --upgrade
+# Restart the server
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run your first SOAP note analysis in 5 minutes
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Learn how the multi-agent debate system works
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore all endpoints and schemas
+  </Card>
+  <Card title="Configuration" icon="gear" href="/development/local-llm">
+    Advanced settings and customization
+  </Card>
+</CardGroup>

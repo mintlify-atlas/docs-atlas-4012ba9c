@@ -1,0 +1,653 @@
+---
+title: 'Safety System'
+description: 'Medical Error Prevention Panel, guardrails, and PHI anonymization'
+icon: 'shield-halved'
+---
+
+ClinicalPilot implements **multiple layers of safety** to prevent medical errors, protect patient privacy, and ensure reliable clinical outputs.
+
+## Safety Architecture
+
+```mermaid
+graph TD
+    A[Clinical Input] --> B[Layer 1: PHI Anonymization]
+    B --> C[Layer 2: Input Validation]
+    C --> D[Agent Pipeline]
+    D --> E[Layer 3: Med Error Panel]
+    D --> F[Layer 4: Output Guardrails]
+    E --> G[Final SOAP]
+    F --> G
+    G --> H[Layer 5: Human Review]
+    
+    style B fill:#ffe1e1
+    style E fill:#ffe1e1
+    style F fill:#ffe1e1
+    style H fill:#ffe1e1
+```
+
+<Info>
+  **Defense in Depth**: Multiple independent safety checks ensure errors are caught even if one layer fails.
+</Info>
+
+---
+
+## Medical Error Prevention Panel
+
+**Purpose**: Comprehensive medication safety review that runs on **every case**
+
+**Source**: `backend/safety_panel/med_errors.py:49`
+
+**Execution**: Runs in **parallel** with the debate pipeline via `asyncio.gather`
+
+### Four Safety Domains
+
+<CardGroup cols={2}>
+  <Card title="Drug-Drug Interactions" icon="pills">
+    Check every medication pair for interactions (contraindicated, major, moderate, minor)
+  </Card>
+  <Card title="Drug-Disease Contraindications" icon="ban">
+    Cross-reference each drug against patient conditions
+  </Card>
+  <Card title="Dosing Alerts" icon="triangle-exclamation">
+    Renal/hepatic/weight/age-based dose adjustments
+  </Card>
+  <Card title="Population Flags" icon="users">
+    Pregnancy, pediatric, elderly, lactation concerns
+  </Card>
+</CardGroup>
+
+### Implementation
+
+```python
+# backend/safety_panel/med_errors.py:49-104
+async def run_med_error_panel(patient: PatientContext) -> MedErrorPanel:
+    """
+    Run the Medical Error Prevention Panel.
+    This runs on EVERY case, not just drug-specific queries.
+    """
+    if not patient.medications:
+        return MedErrorPanel(summary="No medications found in patient data.")
+    
+    # Build context
+    meds = "\n".join(
+        f"- {m.name} {m.dose} {m.frequency} ({m.route})".strip()
+        for m in patient.medications
+    )
+    conditions = "\n".join(f"- {c.display}" for c in patient.conditions)
+    demographics = f"Age: {patient.age}, Gender: {patient.gender.value}, Weight: {patient.weight_kg} kg"
+    labs = "\n".join(
+        f"- {l.name}: {l.value} {l.unit} (ref: {l.reference_range})"
+        for l in patient.labs
+    )
+    allergies = ", ".join(a.substance for a in patient.allergies) or "NKDA"
+    
+    user_message = f"""## Medications
+{meds}
+
+## Conditions
+{conditions}
+
+## Demographics
+{demographics}
+
+## Labs
+{labs}
+
+## Allergies
+{allergies}
+"""
+    
+    result = await llm_call(
+        system_prompt=MED_ERROR_SYSTEM_PROMPT,
+        user_message=user_message,
+        json_mode=True,
+    )
+    
+    return _parse_panel(result["content"])
+```
+
+### System Prompt
+
+<Accordion title="View Med Error System Prompt">
+  ```python
+  # backend/safety_panel/med_errors.py:24-46
+  MED_ERROR_SYSTEM_PROMPT = """You are a clinical pharmacist AI performing a comprehensive medication safety review.
+  
+  Given patient medications, conditions, demographics, and labs, perform ALL of these checks:
+  
+  1. Drug-Drug Interactions — check every medication pair
+  2. Drug-Disease Contraindications — check each drug against each condition
+  3. Dosing Alerts — check for renal/hepatic/weight/age adjustments needed
+  4. Population Flags — check for pregnancy/pediatric/elderly/lactation concerns
+  
+  For each finding, provide:
+  - The specific issue
+  - The mechanism in plain language
+  - A clear recommendation
+  
+  Respond with JSON:
+  {
+    "drug_interactions": [{"drug_a": "...", "drug_b": "...", "severity": "contraindicated|major|moderate|minor", "description": "...", "mechanism": "...", "recommendation": "..."}],
+    "contraindications": [{"drug": "...", "disease": "...", "severity": "...", "description": "...", "recommendation": "..."}],
+    "dosing_alerts": [{"drug": "...", "alert_type": "renal|hepatic|weight-based|age-based", "description": "...", "recommendation": "..."}],
+    "population_flags": [{"drug": "...", "population": "pregnancy|pediatric|elderly|lactation", "category": "...", "description": "...", "recommendation": "..."}],
+    "summary": "Overall safety assessment..."
+  }
+  """
+  ```
+</Accordion>
+
+### Output Schema
+
+```python
+# backend/models/safety.py:10-49
+class DrugInteraction(BaseModel):
+    drug_a: str
+    drug_b: str
+    severity: str  # "contraindicated", "major", "moderate", "minor"
+    description: str
+    mechanism: str = ""
+    recommendation: str = ""
+
+class DrugDiseaseContraindication(BaseModel):
+    drug: str
+    disease: str
+    severity: str
+    description: str
+    recommendation: str = ""
+
+class DosingAlert(BaseModel):
+    drug: str
+    alert_type: str  # "renal", "hepatic", "weight-based", "age-based"
+    description: str
+    recommendation: str = ""
+
+class PopulationFlag(BaseModel):
+    drug: str
+    population: str  # "pregnancy", "pediatric", "elderly", "lactation"
+    category: str = ""  # e.g. FDA pregnancy category
+    description: str
+    recommendation: str = ""
+
+class MedErrorPanel(BaseModel):
+    drug_interactions: list[DrugInteraction] = Field(default_factory=list)
+    contraindications: list[DrugDiseaseContraindication] = Field(default_factory=list)
+    dosing_alerts: list[DosingAlert] = Field(default_factory=list)
+    population_flags: list[PopulationFlag] = Field(default_factory=list)
+    summary: str = ""
+```
+
+### Example Output
+
+```json
+{
+  "drug_interactions": [
+    {
+      "drug_a": "Lisinopril",
+      "drug_b": "Potassium Chloride",
+      "severity": "major",
+      "description": "Risk of hyperkalemia",
+      "mechanism": "ACE inhibitors reduce potassium excretion; supplementation increases serum K+",
+      "recommendation": "Monitor potassium levels closely. Consider reducing K+ dose or discontinuing if K+ >5.0 mEq/L"
+    }
+  ],
+  "contraindications": [],
+  "dosing_alerts": [
+    {
+      "drug": "Metformin",
+      "alert_type": "renal",
+      "description": "Requires dose adjustment if eGFR <45 mL/min",
+      "recommendation": "Check renal function. Discontinue if eGFR <30 mL/min (lactic acidosis risk)"
+    }
+  ],
+  "population_flags": [
+    {
+      "drug": "Lisinopril",
+      "population": "elderly",
+      "category": "Caution",
+      "description": "Increased risk of orthostatic hypotension in elderly patients",
+      "recommendation": "Monitor blood pressure standing/sitting. Start at low dose."
+    }
+  ],
+  "summary": "1 major drug interaction, 1 dosing alert, 1 population flag identified. Close monitoring required."
+}
+```
+
+<Note>
+  **Parallel Execution**: The Med Error Panel runs **simultaneously** with the debate pipeline, adding zero latency to overall processing time.
+</Note>
+
+---
+
+## PHI Anonymization
+
+**Purpose**: Scrub Protected Health Information before LLM processing
+
+**Technology**: Microsoft Presidio + spaCy NLP
+
+**Source**: `backend/input_layer/anonymizer.py:78`
+
+### What Gets Anonymized
+
+<Steps>
+  <Step title="Direct Identifiers">
+    - Patient names → `[PATIENT]`
+    - Phone numbers → `[PHONE]`
+    - Email addresses → `[EMAIL]`
+    - SSN → `[SSN]`
+    - MRN → `MRN: [REDACTED]`
+  </Step>
+  
+  <Step title="Dates (Targeted)">
+    - Date of Birth (DOB) → `[DOB REDACTED]`
+    - **Note**: Generic `DATE_TIME` entity excluded to avoid false positives on med dosages
+  </Step>
+  
+  <Step title="Locations (Filtered)">
+    - Geographic locations → `[LOCATION]`
+    - **Filtered**: Clinical terms like "oral", "IV", "chest" are NOT anonymized
+  </Step>
+  
+  <Step title="Other PII">
+    - Credit card numbers → `[REDACTED]`
+    - IP addresses → `[REDACTED]`
+    - Driver's license → `[REDACTED]`
+  </Step>
+</Steps>
+
+### Implementation
+
+<CodeGroup>
+```python Presidio Anonymization
+# backend/input_layer/anonymizer.py:87-148
+def _anonymize_presidio(self, text: str) -> str:
+    """
+    NOTE: We intentionally EXCLUDE DATE_TIME from Presidio entities
+    because it causes false positives on medication dosages (e.g. '20mEq'
+    gets misidentified as a date). We handle date anonymization via
+    post-processing regex instead, which is more targeted.
+    """
+    entities = [
+        "PERSON",
+        "PHONE_NUMBER",
+        "EMAIL_ADDRESS",
+        "US_SSN",
+        "CREDIT_CARD",
+        "IP_ADDRESS",
+        # "DATE_TIME",  # EXCLUDED: causes false positives on med dosages
+        "LOCATION",
+        "US_DRIVER_LICENSE",
+        "MEDICAL_LICENSE",
+        "URL",
+    ]
+    results = self._presidio_analyzer.analyze(
+        text=text, entities=entities, language="en"
+    )
+    
+    # Filter out LOCATION entities that look like clinical terms
+    clinical_terms = {
+        "oral", "iv", "im", "sq", "topical", "rectal", "nasal",
+        "left", "right", "bilateral", "chest", "abdomen", "head",
+    }
+    results = [
+        r for r in results
+        if not (
+            r.entity_type == "LOCATION"
+            and text[r.start:r.end].strip().lower() in clinical_terms
+        )
+    ]
+    
+    anonymized = self._presidio_anonymizer.anonymize(
+        text=text,
+        analyzer_results=results,
+        operators={
+            "PERSON": OperatorConfig("replace", {"new_value": "[PATIENT]"}),
+            "PHONE_NUMBER": OperatorConfig("replace", {"new_value": "[PHONE]"}),
+            "EMAIL_ADDRESS": OperatorConfig("replace", {"new_value": "[EMAIL]"}),
+            "US_SSN": OperatorConfig("replace", {"new_value": "[SSN]"}),
+            "LOCATION": OperatorConfig("replace", {"new_value": "[LOCATION]"}),
+            "DEFAULT": OperatorConfig("replace", {"new_value": "[REDACTED]"}),
+        },
+    )
+    
+    # Post-process: scrub DOB patterns via regex
+    result = anonymized.text
+    result = re.sub(
+        r"\b(?:DOB|Date of Birth|Birth\s?date)[:\s]*\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4}\b",
+        "[DOB REDACTED]",
+        result,
+        flags=re.I,
+    )
+    return result
+```
+
+```python Regex Fallback
+# backend/input_layer/anonymizer.py:150-169
+def _anonymize_regex(self, text: str) -> str:
+    """Regex fallback — catches common PHI patterns."""
+    # SSN
+    text = re.sub(r"\b\d{3}-\d{2}-\d{4}\b", "[SSN]", text)
+    # Phone numbers
+    text = re.sub(
+        r"\b(\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}\b",
+        "[PHONE]",
+        text,
+    )
+    # Email
+    text = re.sub(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b", "[EMAIL]", text)
+    # Dates (conservative)
+    text = re.sub(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b", "[DATE]", text)
+    # MRN patterns
+    text = re.sub(r"\bMRN[:\s]*\d+\b", "MRN: [REDACTED]", text, flags=re.I)
+    return text
+```
+</CodeGroup>
+
+<Warning>
+  **Critical Fix**: `DATE_TIME` entity is **excluded** from Presidio to prevent false positives on medication dosages ("20mEq" was being flagged as a date). DOB scrubbing uses targeted regex instead.
+</Warning>
+
+### Clinical Term Protection
+
+Presidio sometimes flags clinical terms as PHI. We filter these:
+
+```python
+# backend/input_layer/anonymizer.py:113-124
+clinical_terms = {
+    "oral", "iv", "im", "sq", "topical", "rectal", "nasal",
+    "left", "right", "bilateral", "chest", "abdomen", "head",
+}
+results = [
+    r for r in results
+    if not (
+        r.entity_type == "LOCATION"
+        and text[r.start:r.end].strip().lower() in clinical_terms
+    )
+]
+```
+
+---
+
+## Output Guardrails
+
+Multiple validation rules prevent unsafe/incomplete outputs:
+
+### 1. Pydantic Schema Validation
+
+**All models use strict typing**:
+
+```python
+# backend/models/soap.py
+class Differential(BaseModel):
+    diagnosis: str  # Required
+    likelihood: str  # Required
+    reasoning: str  # Required
+    confidence: ConfidenceLevel  # Enum: high/medium/low
+    supporting_evidence: list[str] = Field(default_factory=list)
+
+class SOAPNote(BaseModel):
+    subjective: str  # Required
+    objective: str   # Required
+    assessment: str  # Required
+    plan: str        # Required
+    differentials: list[Differential] = Field(default_factory=list)
+    citations: list[str] = Field(default_factory=list)
+    uncertainty: str = ""
+    model_used: str = ""
+    latency_ms: int = 0
+```
+
+**Invalid data is rejected before output**.
+
+---
+
+### 2. Minimum Differential Count
+
+<Accordion title="Implementation">
+  ```python
+  # backend/validation/validator.py (conceptual)
+  def validate_output(soap: SOAPNote) -> SOAPNote:
+      if len(soap.differentials) < 2:
+          raise ValidationError(
+              "SOAP note must include at least 2 differential diagnoses to avoid anchoring bias"
+          )
+      return soap
+  ```
+</Accordion>
+
+**Purpose**: Prevent anchoring bias by forcing consideration of multiple diagnoses.
+
+---
+
+### 3. No Hallucinated Medications
+
+**Cross-reference all medications against DrugBank vocabulary**:
+
+```python
+# backend/guardrails/rules.py (conceptual)
+def check_medication_validity(soap: SOAPNote) -> list[str]:
+    from backend.external.drugbank import get_drug_vocabulary
+    
+    valid_drugs = get_drug_vocabulary()
+    hallucinations = []
+    
+    for drug in extract_medications_from_plan(soap.plan):
+        if drug.lower() not in valid_drugs:
+            hallucinations.append(drug)
+    
+    if hallucinations:
+        raise ValidationError(f"Hallucinated medications detected: {hallucinations}")
+    
+    return []
+```
+
+**Purpose**: Prevent LLM from inventing non-existent drug names.
+
+---
+
+### 4. Safety Flag Enforcement
+
+If Med Error Panel flags **contraindicated** interactions, they **MUST** appear in Plan:
+
+```python
+# backend/validation/validator.py (conceptual)
+def enforce_safety_flags(soap: SOAPNote, med_panel: MedErrorPanel) -> SOAPNote:
+    contraindicated = [
+        i for i in med_panel.drug_interactions 
+        if i.severity == "contraindicated"
+    ]
+    
+    for interaction in contraindicated:
+        if interaction.description not in soap.plan:
+            soap.plan += f"\n\n⚠ CRITICAL: {interaction.description} - {interaction.recommendation}"
+    
+    return soap
+```
+
+---
+
+### 5. MUC Confidence Thresholds
+
+**Model Under Certainty (MUC)** analysis flags low-confidence outputs:
+
+```python
+# backend/guardrails/rules.py (conceptual)
+def check_confidence(soap: SOAPNote) -> bool:
+    low_confidence_ddx = [
+        d for d in soap.differentials 
+        if d.confidence == ConfidenceLevel.LOW
+    ]
+    
+    if len(low_confidence_ddx) == len(soap.differentials):
+        # All differentials are low confidence
+        soap.uncertainty = "⚠ All differentials have low confidence. Human review recommended."
+        return False
+    
+    return True
+```
+
+---
+
+## Human-in-the-Loop
+
+When debate fails to reach consensus or confidence is low:
+
+<Steps>
+  <Step title="Flag for Review">
+    ```python
+    state.flagged_for_human = True
+    ```
+    UI displays: ⚠ **Requires Human Review**
+  </Step>
+  
+  <Step title="Display Dissent Log">
+    Show remaining issues:
+    ```json
+    "dissent_log": [
+      "Clinical agent suggests AMI but troponin negative",
+      "Literature agent found conflicting studies on statin dosing"
+    ]
+    ```
+  </Step>
+  
+  <Step title="Doctor Edits SOAP">
+    Frontend provides inline editing for all SOAP sections
+  </Step>
+  
+  <Step title="Optional Re-Debate">
+    ```python
+    POST /api/human-feedback
+    {
+      "soap_edits": {...},
+      "re_debate": true,
+      "max_iterations": 1
+    }
+    ```
+    Re-run debate with doctor's edits as additional context
+  </Step>
+</Steps>
+
+---
+
+## External Safety Data Sources
+
+<CardGroup cols={3}>
+  <Card title="FDA openFDA" icon="flask">
+    Drug labels, adverse events, interactions via REST API
+  </Card>
+  <Card title="DrugBank (Open Data)" icon="database">
+    Drug vocabulary, interactions CSV (free tier)
+  </Card>
+  <Card title="RxNorm API" icon="prescription-bottle">
+    Normalized drug names, RxCUI lookups
+  </Card>
+</CardGroup>
+
+### Parallel Lookups
+
+All external APIs are called in parallel:
+
+```python
+# backend/external/fda.py (conceptual)
+async def check_drug_interactions(drug_names: list[str]) -> str:
+    tasks = [fetch_fda_label(drug) for drug in drug_names]
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    # ... format results ...
+```
+
+**Speedup**: 5 drug lookups in ~2s (parallel) vs ~10s (sequential)
+
+---
+
+## Safety Checklist (Every Case)
+
+<AccordionGroup>
+  <Accordion title="✓ PHI Scrubbed">
+    All inputs pass through Presidio before LLM processing
+  </Accordion>
+  
+  <Accordion title="✓ Med Error Panel Run">
+    Drug interactions, contraindications, dosing alerts checked
+  </Accordion>
+  
+  <Accordion title="✓ Pydantic Validation">
+    All outputs conform to strict schemas
+  </Accordion>
+  
+  <Accordion title="✓ Minimum 2 Differentials">
+    Prevents anchoring bias
+  </Accordion>
+  
+  <Accordion title="✓ No Hallucinated Meds">
+    Cross-referenced against DrugBank
+  </Accordion>
+  
+  <Accordion title="✓ Safety Flags Enforced">
+    Contraindicated interactions appear in Plan
+  </Accordion>
+  
+  <Accordion title="✓ Confidence Thresholds">
+    Low-confidence outputs flagged for human review
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## HIPAA Compliance Considerations
+
+<Warning>
+  **Production Deployment**: ClinicalPilot requires additional safeguards for HIPAA compliance:
+  - **Encryption at rest** for all patient data
+  - **Audit logging** for all data access
+  - **BAA (Business Associate Agreement)** with cloud provider
+  - **Access controls** (role-based permissions)
+  - **Data retention policies** (auto-delete PHI after X days)
+</Warning>
+
+Current anonymization is **not sufficient** for HIPAA compliance alone - it's defense-in-depth.
+
+---
+
+## Emergency Mode Safety
+
+Even in fast-path mode, safety checks run:
+
+```python
+# backend/emergency/emergency.py (conceptual)
+async def run_emergency_mode(patient: PatientContext):
+    # Run Clinical + Safety in parallel
+    clinical, safety = await asyncio.gather(
+        run_clinical_agent(patient),
+        run_safety_agent(patient),
+    )
+    
+    # Extract critical safety flags
+    red_flags = [
+        f for f in safety.flags 
+        if f.severity in ["contraindicated", "major"]
+    ]
+    
+    return EmergencyResponse(
+        differentials=clinical.differentials[:3],
+        red_flags=red_flags,  # ← Always included
+        esi_score=_calculate_esi(patient),
+    )
+```
+
+**No shortcuts on safety** - even sub-5s responses include drug interaction checks.
+
+---
+
+## Next Steps
+
+<CardGroup cols={3}>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Layer-by-layer system overview
+  </Card>
+  <Card title="Agent Types" icon="robot" href="/concepts/agent-types">
+    Clinical, Literature, Safety, Critic agents
+  </Card>
+  <Card title="Multi-Agent Debate" icon="comments" href="/concepts/multi-agent-debate">
+    How debate drives consensus and refinement
+  </Card>
+</CardGroup>

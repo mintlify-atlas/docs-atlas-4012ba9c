@@ -1,0 +1,526 @@
+---
+title: Medical Imaging Classifiers
+description: Embedded Streamlit AI tools for lung disease, chest X-ray, retinopathy, and skin cancer detection
+icon: image
+---
+
+ClinicalPilot integrates **4 specialized medical imaging classifiers** powered by deep learning, each deployed as a standalone Streamlit app and embedded via iframe or direct link.
+
+## Available Classifiers
+
+<CardGroup cols={2}>
+  <Card title="Lung Disease Classifier" icon="lungs" href="https://lung-disease-classification.streamlit.app/" color="#ff6b6b">
+    AI-powered lung disease classification from chest X-rays
+  </Card>
+  <Card title="Chest Disease Classifier" icon="heart-pulse" href="https://caryaai.streamlit.app/" color="#ffd93d">
+    AI chest disease detection and analysis
+  </Card>
+  <Card title="AI Retina Analyser" icon="eye" href="https://retinopathy-detection.streamlit.app/" color="#6bcf7f">
+    Diabetic retinopathy detection from retinal images
+  </Card>
+  <Card title="Skin Cancer Detector" icon="circle-radiation" href="https://skincancer-detection.streamlit.app/" color="#4ecdc4">
+    Skin lesion classification for melanoma screening
+  </Card>
+</CardGroup>
+
+---
+
+## Classifier Kit Architecture
+
+All classifiers are **external Streamlit apps** hosted independently. ClinicalPilot embeds them via:
+
+1. **Iframe Embedding** (primary method)
+2. **Direct Link Redirect** (fallback if embedding blocked)
+
+```mermaid
+graph LR
+    A[ClinicalPilot Frontend] --> B{User Clicks Classifier}
+    B --> C[Attempt Iframe Embed]
+    C -->|Success| D[Display in Modal]
+    C -->|X-Frame-Options Blocked| E[Redirect to External URL]
+    
+    D --> F[Streamlit App]
+    E --> F
+    
+    style D fill:#6bcf7f
+    style E fill:#ffd93d
+```
+
+<Note>
+  **Why External?** Each classifier is a full deep learning model (50-500MB). Hosting them as separate Streamlit apps allows:
+  - Independent scaling
+  - GPU acceleration (Streamlit Cloud GPU)
+  - No ClinicalPilot backend dependencies
+</Note>
+
+---
+
+## API Integration
+
+### List Available Classifiers
+
+```bash cURL
+curl -X GET https://api.clinicalpilot.ai/api/classifiers
+```
+
+<CodeGroup>
+```json Response
+{
+  "classifiers": [
+    {
+      "name": "Lung Disease Classifier",
+      "description": "AI-powered lung disease classification from chest X-rays",
+      "url": "https://lung-disease-classification.streamlit.app/",
+      "icon": "🫁",
+      "embed": true
+    },
+    {
+      "name": "Chest Disease Classifier",
+      "description": "AI chest disease detection and analysis",
+      "url": "https://caryaai.streamlit.app/",
+      "icon": "🫀",
+      "embed": true
+    },
+    {
+      "name": "AI Retina Analyser",
+      "description": "Diabetic retinopathy detection from retinal images",
+      "url": "https://retinopathy-detection.streamlit.app/",
+      "icon": "👁️",
+      "embed": true
+    },
+    {
+      "name": "Skin Cancer Detector",
+      "description": "Skin lesion classification for melanoma screening",
+      "url": "https://skincancer-detection.streamlit.app/",
+      "icon": "🔬",
+      "embed": true
+    }
+  ]
+}
+```
+
+```python Python SDK
+import requests
+
+response = requests.get("https://api.clinicalpilot.ai/api/classifiers")
+classifiers = response.json()["classifiers"]
+
+for c in classifiers:
+    print(f"{c['icon']} {c['name']}: {c['url']}")
+```
+</CodeGroup>
+
+### Backend Implementation
+
+```python backend/main.py:327
+@app.get("/api/classifiers")
+async def get_classifiers():
+    """List available medical image classifier tools."""
+    return {
+        "classifiers": [
+            {
+                "name": "Lung Disease Classifier",
+                "description": "AI-powered lung disease classification from chest X-rays",
+                "url": "https://lung-disease-classification.streamlit.app/",
+                "icon": "🫁",
+                "embed": True,
+            },
+            {
+                "name": "Chest Disease Classifier",
+                "description": "AI chest disease detection and analysis",
+                "url": "https://caryaai.streamlit.app/",
+                "icon": "🫀",
+                "embed": True,
+            },
+            {
+                "name": "AI Retina Analyser",
+                "description": "Diabetic retinopathy detection from retinal images",
+                "url": "https://retinopathy-detection.streamlit.app/",
+                "icon": "👁️",
+                "embed": True,
+            },
+            {
+                "name": "Skin Cancer Detector",
+                "description": "Skin lesion classification for melanoma screening",
+                "url": "https://skincancer-detection.streamlit.app/",
+                "icon": "🔬",
+                "embed": True,
+            },
+        ]
+    }
+```
+
+---
+
+## Classifier Details
+
+<Tabs>
+  <Tab title="Lung Disease Classifier">
+    ### Lung Disease Classifier
+
+    **URL**: [https://lung-disease-classification.streamlit.app/](https://lung-disease-classification.streamlit.app/)
+
+    **Model**: Convolutional Neural Network (CNN) trained on chest X-ray datasets
+
+    **Detects**:
+    - Pneumonia (bacterial, viral)
+    - COVID-19
+    - Tuberculosis
+    - Lung cancer
+    - Normal lung
+
+    **Input**: Chest X-ray (PA or AP view)
+
+    **Output**:
+    - Classification label
+    - Confidence score (%)
+    - Heatmap overlay (Grad-CAM)
+
+    ### Usage Workflow
+
+    <Steps>
+      <Step title="Upload Chest X-Ray">
+        Drag-and-drop DICOM, PNG, or JPEG file
+      </Step>
+
+      <Step title="Model Inference">
+        CNN processes image in ~2-5 seconds
+      </Step>
+
+      <Step title="Review Results">
+        - **Label**: e.g., "Pneumonia (Bacterial)"
+        - **Confidence**: e.g., 87%
+        - **Heatmap**: Shows which lung regions influenced the prediction
+      </Step>
+
+      <Step title="Clinical Correlation">
+        <Warning>
+          **AI is not diagnostic**. Always correlate with clinical presentation, labs, and radiologist review.
+        </Warning>
+      </Step>
+    </Steps>
+
+    ### Example Output
+
+    ```text
+    Classification: Pneumonia (Bacterial)
+    Confidence: 87%
+    Region of Interest: Right lower lobe (Grad-CAM highlights)
+
+    Recommendations:
+    - Correlate with clinical symptoms (fever, cough, sputum)
+    - Check WBC, CRP, procalcitonin
+    - Consider sputum culture
+    - Initiate empiric antibiotics per local guidelines
+    ```
+  </Tab>
+
+  <Tab title="Chest Disease Classifier">
+    ### Chest Disease Classifier (CaryaAI)
+
+    **URL**: [https://caryaai.streamlit.app/](https://caryaai.streamlit.app/)
+
+    **Model**: Multi-label CNN (can detect multiple conditions per image)
+
+    **Detects**:
+    - Cardiomegaly
+    - Pulmonary edema
+    - Pleural effusion
+    - Pneumothorax
+    - Consolidation
+    - Atelectasis
+
+    **Input**: Chest X-ray
+
+    **Output**:
+    - Multi-label predictions (can flag >1 condition)
+    - Per-label confidence scores
+    - Bounding boxes for detected abnormalities
+
+    ### Use Cases
+
+    <AccordionGroup>
+      <Accordion title="CHF Screening" icon="heart-crack">
+        Detects:
+        - Cardiomegaly (cardiothoracic ratio >0.5)
+        - Pulmonary edema (Kerley B lines, cephalization)
+        - Pleural effusion (blunted costophrenic angles)
+
+        **Clinical Action**: Correlate with BNP, echo, symptoms
+      </Accordion>
+
+      <Accordion title="Pneumothorax Detection" icon="wind">
+        Flags:
+        - Visible visceral pleural line
+        - Absent lung markings peripherally
+
+        **Clinical Action**: Immediate chest tube if tension PTX signs (tracheal deviation, hypotension)
+      </Accordion>
+
+      <Accordion title="Post-Op Complications" icon="user-injured">
+        Screens for:
+        - Atelectasis (post-anesthesia)
+        - Pleural effusion (post-thoracotomy)
+        - Pneumothorax (post-central line placement)
+      </Accordion>
+    </AccordionGroup>
+  </Tab>
+
+  <Tab title="AI Retina Analyser">
+    ### AI Retina Analyser
+
+    **URL**: [https://retinopathy-detection.streamlit.app/](https://retinopathy-detection.streamlit.app/)
+
+    **Model**: ResNet-50 trained on Kaggle Diabetic Retinopathy dataset (88,000+ images)
+
+    **Detects**:
+    - No Diabetic Retinopathy
+    - Mild NPDR
+    - Moderate NPDR
+    - Severe NPDR
+    - Proliferative Diabetic Retinopathy (PDR)
+
+    **Input**: Fundus photography (color retinal image)
+
+    **Output**:
+    - Severity grade (0-4)
+    - Confidence score
+    - Referral recommendation
+
+    ### Clinical Integration
+
+    <Steps>
+      <Step title="Diabetic Patient Screening">
+        Annual retinopathy screening for all diabetics (ADA guidelines)
+      </Step>
+
+      <Step title="Upload Fundus Image">
+        Taken with fundus camera or smartphone adapter
+      </Step>
+
+      <Step title="AI Grading">
+        ```text
+        Grade: Moderate NPDR (Grade 2)
+        Confidence: 91%
+        Findings: Microaneurysms, dot-blot hemorrhages, hard exudates
+        ```
+      </Step>
+
+      <Step title="Referral Decision">
+        - **No DR / Mild NPDR**: Annual screening
+        - **Moderate NPDR**: Ophthalmology referral within 3 months
+        - **Severe NPDR / PDR**: Urgent ophthalmology referral (1-2 weeks)
+      </Step>
+    </Steps>
+
+    <Check>
+      **Sensitivity**: 87% for referable diabetic retinopathy (moderate NPDR or worse)
+    </Check>
+  </Tab>
+
+  <Tab title="Skin Cancer Detector">
+    ### Skin Cancer Detector
+
+    **URL**: [https://skincancer-detection.streamlit.app/](https://skincancer-detection.streamlit.app/)
+
+    **Model**: EfficientNet-B3 trained on HAM10000 dataset (10,000+ dermatoscopic images)
+
+    **Detects**:
+    - Melanoma
+    - Basal Cell Carcinoma (BCC)
+    - Squamous Cell Carcinoma (SCC)
+    - Actinic Keratosis
+    - Seborrheic Keratosis
+    - Benign nevi
+    - Dermatofibroma
+
+    **Input**: Dermoscopy image or smartphone photo (close-up, good lighting)
+
+    **Output**:
+    - Classification (7 categories)
+    - Malignancy risk (high/medium/low)
+    - Biopsy recommendation
+
+    ### Workflow Example
+
+    <Steps>
+      <Step title="Patient Presents with Suspicious Lesion">
+        Chief complaint: "New mole on back, growing"
+      </Step>
+
+      <Step title="Capture Dermoscopy Image">
+        Use dermatoscope or smartphone with macro lens
+      </Step>
+
+      <Step title="AI Classification">
+        ```text
+        Classification: Melanoma (Malignant)
+        Confidence: 78%
+        Risk: HIGH
+        ABCDE Criteria:
+        - Asymmetry: Present
+        - Border irregularity: Yes
+        - Color variation: Multiple shades
+        - Diameter: 8mm
+        - Evolution: Growing per patient
+        ```
+      </Step>
+
+      <Step title="Clinical Action">
+        <Warning>
+          **Biopsy Indicated**: Excisional biopsy with 2mm margins. Refer to dermatology or surgical oncology within 1 week.
+        </Warning>
+      </Step>
+    </Steps>
+
+    ### ABCDE Melanoma Criteria
+
+    | Criterion | Description | AI Detection |
+    |-----------|-------------|---------------|
+    | **A**symmetry | One half unlike the other | Geometric analysis |
+    | **B**order | Irregular, scalloped, notched | Edge detection |
+    | **C**olor | Multiple colors (tan, brown, black, red, white, blue) | Color histogram |
+    | **D**iameter | >6mm (pencil eraser size) | Bounding box measurement |
+    | **E**volution | Changing size, shape, color | Requires serial images |
+  </Tab>
+</Tabs>
+
+---
+
+## Frontend Integration
+
+The ClinicalPilot frontend displays classifiers in a modal with iframe embedding:
+
+```javascript frontend/index.html (excerpt)
+// Fetch classifiers
+fetch('/api/classifiers')
+  .then(res => res.json())
+  .then(data => {
+    const classifiers = data.classifiers;
+    // Render as cards
+    classifiers.forEach(c => {
+      const card = document.createElement('div');
+      card.innerHTML = `
+        <div class="classifier-card" onclick="openClassifier('${c.url}')">
+          <span>${c.icon}</span>
+          <h3>${c.name}</h3>
+          <p>${c.description}</p>
+        </div>
+      `;
+      container.appendChild(card);
+    });
+  });
+
+// Open classifier in modal
+function openClassifier(url) {
+  const modal = document.getElementById('classifier-modal');
+  const iframe = document.getElementById('classifier-iframe');
+  
+  // Try iframe embedding
+  iframe.src = url;
+  modal.style.display = 'block';
+  
+  // Fallback: if iframe blocked, redirect
+  iframe.onerror = () => {
+    window.open(url, '_blank');
+    modal.style.display = 'none';
+  };
+}
+```
+
+<Info>
+  Some Streamlit apps set `X-Frame-Options: DENY`, blocking iframe embedding. The frontend automatically falls back to opening the classifier in a new tab.
+</Info>
+
+---
+
+## Limitations & Disclaimers
+
+<Warning>
+  **Medical AI Limitations**:
+
+  1. **Not Diagnostic**: Classifiers provide **decision support**, not definitive diagnosis.
+  2. **Requires Clinical Correlation**: Always interpret results in context of patient history, exam, and labs.
+  3. **Radiologist Review**: Imaging AI does not replace radiologist interpretation.
+  4. **Dataset Bias**: Models trained on public datasets may underperform on populations underrepresented in training data.
+  5. **Liability**: ClinicalPilot and classifier authors are not liable for clinical decisions based on AI output.
+</Warning>
+
+### FDA/Regulatory Status
+
+<Note>
+  These classifiers are **research/educational tools**, not FDA-cleared medical devices. Do not use for clinical decision-making without radiologist/dermatologist confirmation.
+</Note>
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="High-Quality Images" icon="image">
+    Use proper positioning, lighting, and resolution. Blurry or poorly exposed images reduce accuracy.
+  </Card>
+  <Card title="Clinical Context" icon="clipboard-list">
+    Provide patient history to the interpreting physician (e.g., "AI flagged pneumonia, patient has fever and cough").
+  </Card>
+  <Card title="Serial Comparison" icon="arrows-rotate">
+    Compare AI results to prior imaging when available. Evolution over time is critical.
+  </Card>
+  <Card title="Document AI Use" icon="file-medical">
+    Note in the medical record: "AI classifier suggested [finding]. Confirmed by radiology review."
+  </Card>
+</CardGroup>
+
+---
+
+## Adding Custom Classifiers
+
+You can extend the classifier kit by:
+
+1. **Deploy your Streamlit app** (Streamlit Cloud, AWS, etc.)
+2. **Add to backend list** (`backend/main.py:327`):
+
+```python
+{
+    "name": "Brain MRI Tumor Detector",
+    "description": "Glioblastoma detection from T1-weighted MRI",
+    "url": "https://your-streamlit-app.streamlit.app/",
+    "icon": "🧠",
+    "embed": True,
+}
+```
+
+3. **Restart backend** — classifier now appears in frontend
+
+---
+
+## Performance & Scaling
+
+### Classifier Latency
+
+| Classifier | Model Size | Inference Time | Hosting |
+|------------|------------|----------------|----------|
+| Lung Disease | 120 MB | 2-5s | Streamlit Cloud (CPU) |
+| Chest Disease | 180 MB | 3-6s | Streamlit Cloud (CPU) |
+| Retina Analyser | 90 MB | 2-4s | Streamlit Cloud (CPU) |
+| Skin Cancer | 50 MB | 1-3s | Streamlit Cloud (CPU) |
+
+<Info>
+  For production with high volume, consider:
+  - **GPU hosting** (Streamlit Cloud Pro, AWS EC2 G5 instances)
+  - **Model optimization** (TensorRT, ONNX Runtime)
+  - **Batch processing** for multiple images
+</Info>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Full Analysis" icon="brain" href="/api/analyze">
+    Run multi-agent clinical assessment after imaging review
+  </Card>
+  <Card title="Human-in-the-Loop" icon="user-check" href="/guides/human-in-the-loop">
+    Radiologist feedback workflow for re-analysis
+  </Card>
+</CardGroup>

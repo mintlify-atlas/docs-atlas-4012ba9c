@@ -1,0 +1,468 @@
+---
+title: Agent Outputs
+description: Multi-agent debate models
+---
+
+ClinicalPilot uses a multi-agent debate architecture. Each agent produces specialized output, which is synthesized into the final SOAP note.
+
+## ClinicalAgentOutput
+
+Output from the Clinical Agent (differential diagnosis, risk scoring).
+
+<ResponseField name="differentials" type="array">
+  Ranked list of differential diagnoses (see [Differential structure](/api/models/soap-note#example))
+</ResponseField>
+
+<ResponseField name="risk_scores" type="object">
+  Clinical risk scores calculated (e.g., HEART Score, Wells PE, CHADS2-VASc)
+</ResponseField>
+
+<ResponseField name="soap_draft" type="string">
+  Initial SOAP note draft from Clinical Agent
+</ResponseField>
+
+<ResponseField name="reasoning_trace" type="string">
+  Step-by-step clinical reasoning trace
+</ResponseField>
+
+<ResponseField name="confidence" type="string">
+  Confidence level: `"high"`, `"medium"`, `"low"`
+</ResponseField>
+
+### Example
+
+```json
+{
+  "differentials": [
+    {
+      "diagnosis": "Acute Myocardial Infarction",
+      "likelihood": "most likely",
+      "reasoning": "Classic presentation with crushing chest pain radiating to arm",
+      "confidence": "high",
+      "supporting_evidence": ["Typical cardiac symptoms", "CV risk factors"]
+    }
+  ],
+  "risk_scores": {
+    "HEART Score": "6 — High risk"
+  },
+  "soap_draft": "S: 45yo M with HTN, DM2 presents with chest pain...\nO: BP 160/95, HR 110...",
+  "reasoning_trace": "1. Patient presents with classic cardiac chest pain\n2. Risk factors include HTN, DM2, male, age 45\n3. HEART Score = 6 (high risk)\n4. Differential: STEMI vs NSTEMI vs unstable angina",
+  "confidence": "high"
+}
+```
+
+## LiteratureAgentOutput
+
+Output from the Literature Agent (evidence retrieval via PubMed).
+
+<ResponseField name="evidence" type="array">
+  Relevant literature hits from PubMed search
+  
+  <Expandable title="LiteratureHit object">
+    <ResponseField name="title" type="string" required>
+      Article title
+    </ResponseField>
+    
+    <ResponseField name="authors" type="string">
+      Author list (abbreviated)
+    </ResponseField>
+    
+    <ResponseField name="journal" type="string">
+      Journal name
+    </ResponseField>
+    
+    <ResponseField name="year" type="string">
+      Publication year
+    </ResponseField>
+    
+    <ResponseField name="pmid" type="string">
+      PubMed ID
+    </ResponseField>
+    
+    <ResponseField name="snippet" type="string">
+      Abstract excerpt or relevant snippet
+    </ResponseField>
+    
+    <ResponseField name="relevance" type="string">
+      Relevance to case: `"high"`, `"medium"`, `"low"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="summary" type="string">
+  Summary of evidence findings
+</ResponseField>
+
+<ResponseField name="contradictions" type="array">
+  Contradictions or uncertainties found in literature
+</ResponseField>
+
+<ResponseField name="confidence" type="string">
+  Confidence in evidence quality: `"high"`, `"medium"`, `"low"`
+</ResponseField>
+
+### Example
+
+```json
+{
+  "evidence": [
+    {
+      "title": "HEART score for the assessment of patients with chest pain in the emergency department",
+      "authors": "Backus BE, et al.",
+      "journal": "Neth Heart J",
+      "year": "2013",
+      "pmid": "23415484",
+      "snippet": "The HEART score is a simple and effective tool to risk-stratify patients with chest pain...",
+      "relevance": "high"
+    }
+  ],
+  "summary": "Strong evidence supports use of HEART Score for risk stratification in chest pain. AHA/ACC guidelines recommend immediate ECG and troponin for suspected ACS.",
+  "contradictions": [],
+  "confidence": "high"
+}
+```
+
+## SafetyAgentOutput
+
+Output from the Safety Agent (medication safety, drug interactions).
+
+<ResponseField name="flags" type="array">
+  Safety flags identified
+  
+  <Expandable title="SafetyFlag object">
+    <ResponseField name="category" type="string" required>
+      Flag category: `"drug-drug"`, `"drug-disease"`, `"dosing"`, `"population"`
+    </ResponseField>
+    
+    <ResponseField name="severity" type="string" required>
+      Severity: `"contraindicated"`, `"major"`, `"moderate"`, `"minor"`
+    </ResponseField>
+    
+    <ResponseField name="description" type="string" required>
+      Description of the safety concern
+    </ResponseField>
+    
+    <ResponseField name="mechanism" type="string">
+      Pharmacological mechanism of interaction
+    </ResponseField>
+    
+    <ResponseField name="recommendation" type="string">
+      Clinical recommendation to mitigate risk
+    </ResponseField>
+    
+    <ResponseField name="drugs_involved" type="array">
+      List of drug names involved in the interaction
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="medication_review" type="string">
+  Overall medication safety assessment
+</ResponseField>
+
+<ResponseField name="dosing_alerts" type="array">
+  Dosing-specific alerts (renal/hepatic adjustment, weight-based dosing)
+</ResponseField>
+
+<ResponseField name="population_warnings" type="array">
+  Population-specific warnings (pregnancy, pediatric, elderly, lactation)
+</ResponseField>
+
+### Example
+
+```json
+{
+  "flags": [
+    {
+      "category": "drug-drug",
+      "severity": "moderate",
+      "description": "Aspirin may increase risk of hypoglycemia when combined with Metformin",
+      "mechanism": "Aspirin enhances insulin secretion and glucose uptake",
+      "recommendation": "Monitor blood glucose closely if initiating aspirin therapy",
+      "drugs_involved": ["Aspirin", "Metformin"]
+    },
+    {
+      "category": "drug-disease",
+      "severity": "major",
+      "description": "Beta-blockers may mask hypoglycemia symptoms in diabetic patients",
+      "mechanism": "Beta-blockade suppresses tachycardia and tremor associated with hypoglycemia",
+      "recommendation": "Educate patient on non-adrenergic hypoglycemia symptoms (sweating, confusion)",
+      "drugs_involved": ["Metoprolol"]
+    }
+  ],
+  "medication_review": "Current medications (Metformin, Lisinopril) are appropriate for HTN and DM2. Aspirin therapy recommended for ACS. Monitor for drug interactions with proposed treatment plan.",
+  "dosing_alerts": [
+    "Metformin: Check renal function before contrast imaging (risk of lactic acidosis)"
+  ],
+  "population_warnings": []
+}
+```
+
+## CriticOutput
+
+Output from the Critic Agent (quality control, consensus building).
+
+<ResponseField name="ehr_contradictions" type="array">
+  Contradictions found between agent outputs and patient EHR data
+</ResponseField>
+
+<ResponseField name="evidence_gaps" type="array">
+  Missing evidence or data needed for confident diagnosis
+</ResponseField>
+
+<ResponseField name="safety_misses" type="array">
+  Safety concerns missed by other agents
+</ResponseField>
+
+<ResponseField name="overall_assessment" type="string">
+  Critic's overall assessment of the debate quality and consensus
+</ResponseField>
+
+<ResponseField name="consensus_reached" type="boolean">
+  Whether agents reached consensus (true) or disagreement persists (false)
+</ResponseField>
+
+<ResponseField name="dissent_log" type="array">
+  Record of dissenting opinions across agents
+</ResponseField>
+
+### Example
+
+```json
+{
+  "ehr_contradictions": [],
+  "evidence_gaps": [
+    "ECG not yet available - critical for STEMI diagnosis",
+    "Troponin pending - needed to confirm myocardial injury"
+  ],
+  "safety_misses": [
+    "Clinical Agent did not initially consider aortic dissection - important given hypertension"
+  ],
+  "overall_assessment": "Strong consensus on ACS as primary diagnosis. Appropriate risk stratification with HEART Score. Safety agent correctly identified drug interactions. Recommend proceeding with SOAP synthesis while flagging need for ECG and troponin.",
+  "consensus_reached": true,
+  "dissent_log": [
+    "Clinical Agent initially prioritized GERD in differential - overruled by evidence supporting cardiac etiology"
+  ]
+}
+```
+
+## DebateState
+
+Complete state of multi-agent debate across all rounds.
+
+<ResponseField name="round_number" type="integer">
+  Current debate round (max 2 rounds in production)
+</ResponseField>
+
+<ResponseField name="clinical_outputs" type="array">
+  List of ClinicalAgentOutput objects (one per round)
+</ResponseField>
+
+<ResponseField name="literature_outputs" type="array">
+  List of LiteratureAgentOutput objects (one per round)
+</ResponseField>
+
+<ResponseField name="safety_outputs" type="array">
+  List of SafetyAgentOutput objects (one per round)
+</ResponseField>
+
+<ResponseField name="critic_outputs" type="array">
+  List of CriticOutput objects (one per round)
+</ResponseField>
+
+<ResponseField name="final_consensus" type="boolean">
+  Whether final consensus was reached
+</ResponseField>
+
+<ResponseField name="flagged_for_human" type="boolean">
+  Whether case was flagged for human physician review (no consensus or critical uncertainty)
+</ResponseField>
+
+### Example
+
+```json
+{
+  "round_number": 1,
+  "clinical_outputs": [
+    {
+      "differentials": [...],
+      "risk_scores": {...},
+      "soap_draft": "...",
+      "reasoning_trace": "...",
+      "confidence": "high"
+    }
+  ],
+  "literature_outputs": [
+    {
+      "evidence": [...],
+      "summary": "...",
+      "contradictions": [],
+      "confidence": "high"
+    }
+  ],
+  "safety_outputs": [
+    {
+      "flags": [...],
+      "medication_review": "...",
+      "dosing_alerts": [...],
+      "population_warnings": []
+    }
+  ],
+  "critic_outputs": [
+    {
+      "ehr_contradictions": [],
+      "evidence_gaps": [...],
+      "safety_misses": [...],
+      "overall_assessment": "...",
+      "consensus_reached": true,
+      "dissent_log": [...]
+    }
+  ],
+  "final_consensus": true,
+  "flagged_for_human": false
+}
+```
+
+## MedErrorPanel
+
+Output from the Medication Error Prevention Panel (runs in parallel with main pipeline).
+
+<ResponseField name="drug_interactions" type="array">
+  Drug-drug interactions identified
+  
+  <Expandable title="DrugInteraction object">
+    <ResponseField name="drug_a" type="string" required>
+      First drug in interaction
+    </ResponseField>
+    
+    <ResponseField name="drug_b" type="string" required>
+      Second drug in interaction
+    </ResponseField>
+    
+    <ResponseField name="severity" type="string" required>
+      Severity: `"contraindicated"`, `"major"`, `"moderate"`, `"minor"`
+    </ResponseField>
+    
+    <ResponseField name="description" type="string" required>
+      Interaction description
+    </ResponseField>
+    
+    <ResponseField name="mechanism" type="string">
+      Pharmacological mechanism
+    </ResponseField>
+    
+    <ResponseField name="recommendation" type="string">
+      Clinical recommendation
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="contraindications" type="array">
+  Drug-disease contraindications
+  
+  <Expandable title="DrugDiseaseContraindication object">
+    <ResponseField name="drug" type="string" required>
+      Drug name
+    </ResponseField>
+    
+    <ResponseField name="disease" type="string" required>
+      Disease/condition
+    </ResponseField>
+    
+    <ResponseField name="severity" type="string" required>
+      Severity level
+    </ResponseField>
+    
+    <ResponseField name="description" type="string" required>
+      Contraindication description
+    </ResponseField>
+    
+    <ResponseField name="recommendation" type="string">
+      Alternative recommendation
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="dosing_alerts" type="array">
+  Dosing-specific alerts
+  
+  <Expandable title="DosingAlert object">
+    <ResponseField name="drug" type="string" required>
+      Drug name
+    </ResponseField>
+    
+    <ResponseField name="alert_type" type="string" required>
+      Alert type: `"renal"`, `"hepatic"`, `"weight-based"`, `"age-based"`
+    </ResponseField>
+    
+    <ResponseField name="description" type="string" required>
+      Alert description
+    </ResponseField>
+    
+    <ResponseField name="recommendation" type="string">
+      Dosing recommendation
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="population_flags" type="array">
+  Population-specific warnings
+  
+  <Expandable title="PopulationFlag object">
+    <ResponseField name="drug" type="string" required>
+      Drug name
+    </ResponseField>
+    
+    <ResponseField name="population" type="string" required>
+      Population: `"pregnancy"`, `"pediatric"`, `"elderly"`, `"lactation"`
+    </ResponseField>
+    
+    <ResponseField name="category" type="string">
+      FDA category (for pregnancy)
+    </ResponseField>
+    
+    <ResponseField name="description" type="string" required>
+      Warning description
+    </ResponseField>
+    
+    <ResponseField name="recommendation" type="string">
+      Clinical recommendation
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="summary" type="string">
+  Overall medication safety summary
+</ResponseField>
+
+### Example
+
+```json
+{
+  "drug_interactions": [
+    {
+      "drug_a": "Aspirin",
+      "drug_b": "Lisinopril",
+      "severity": "moderate",
+      "description": "NSAIDs may reduce antihypertensive effect of ACE inhibitors",
+      "mechanism": "Inhibition of prostaglandin synthesis",
+      "recommendation": "Monitor blood pressure closely"
+    }
+  ],
+  "contraindications": [],
+  "dosing_alerts": [
+    {
+      "drug": "Metformin",
+      "alert_type": "renal",
+      "description": "Adjust dose for eGFR 30-45 mL/min, avoid if <30",
+      "recommendation": "Check serum creatinine and eGFR before continuing"
+    }
+  ],
+  "population_flags": [],
+  "summary": "Moderate drug interaction between Aspirin and Lisinopril. Monitor BP. Metformin requires renal function check."
+}
+```
+
+<Note>
+  All agent outputs are stored in `DebateState` and used by the synthesizer to generate the final SOAP note. The Critic Agent ensures quality control and flags cases that need human review.
+</Note>

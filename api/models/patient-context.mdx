@@ -1,0 +1,292 @@
+---
+title: PatientContext
+description: Unified patient data model consumed by all agents
+---
+
+`PatientContext` is the central data structure in ClinicalPilot. All input parsers (text, FHIR, EHR) produce a `PatientContext`, and all agents consume it.
+
+## PatientContext
+
+<ResponseField name="age" type="integer | null">
+  Patient age in years
+</ResponseField>
+
+<ResponseField name="gender" type="string">
+  Patient gender. One of: `"male"`, `"female"`, `"other"`, `"unknown"`
+</ResponseField>
+
+<ResponseField name="weight_kg" type="number | null">
+  Patient weight in kilograms
+</ResponseField>
+
+<ResponseField name="height_cm" type="number | null">
+  Patient height in centimeters
+</ResponseField>
+
+<ResponseField name="conditions" type="array">
+  List of active medical conditions
+  
+  <Expandable title="Condition object">
+    <ResponseField name="code" type="string">
+      ICD-10 or SNOMED code (if available)
+    </ResponseField>
+    
+    <ResponseField name="display" type="string" required>
+      Human-readable condition name
+    </ResponseField>
+    
+    <ResponseField name="onset_date" type="string | null">
+      Date condition started (ISO 8601 format)
+    </ResponseField>
+    
+    <ResponseField name="status" type="string">
+      Condition status. Default: `"active"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="medications" type="array">
+  List of current medications
+  
+  <Expandable title="Medication object">
+    <ResponseField name="name" type="string" required>
+      Medication name (generic or brand)
+    </ResponseField>
+    
+    <ResponseField name="dose" type="string">
+      Dosage (e.g., "500mg", "10 units")
+    </ResponseField>
+    
+    <ResponseField name="frequency" type="string">
+      Frequency (e.g., "BID", "once daily", "PRN")
+    </ResponseField>
+    
+    <ResponseField name="route" type="string">
+      Route of administration. Default: `"oral"`
+    </ResponseField>
+    
+    <ResponseField name="status" type="string">
+      Medication status. Default: `"active"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="labs" type="array">
+  Laboratory results
+  
+  <Expandable title="LabResult object">
+    <ResponseField name="name" type="string" required>
+      Lab test name (e.g., "Hemoglobin A1c", "Creatinine")
+    </ResponseField>
+    
+    <ResponseField name="value" type="string" required>
+      Test result value
+    </ResponseField>
+    
+    <ResponseField name="unit" type="string">
+      Unit of measurement (e.g., "%", "mg/dL")
+    </ResponseField>
+    
+    <ResponseField name="reference_range" type="string">
+      Normal reference range (e.g., "4.0-6.0")
+    </ResponseField>
+    
+    <ResponseField name="date" type="string | null">
+      Date test was performed (ISO 8601)
+    </ResponseField>
+    
+    <ResponseField name="flag" type="string">
+      Abnormal flag: `"high"`, `"low"`, `"critical"`, or `""`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="vitals" type="array">
+  Vital signs
+  
+  <Expandable title="Vital object">
+    <ResponseField name="name" type="string" required>
+      Vital sign name (e.g., "blood_pressure", "heart_rate", "temperature")
+    </ResponseField>
+    
+    <ResponseField name="value" type="string" required>
+      Measurement value
+    </ResponseField>
+    
+    <ResponseField name="unit" type="string">
+      Unit (e.g., "mmHg", "bpm", "°C")
+    </ResponseField>
+    
+    <ResponseField name="date" type="string | null">
+      Timestamp of measurement (ISO 8601)
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="allergies" type="array">
+  Known allergies
+  
+  <Expandable title="Allergy object">
+    <ResponseField name="substance" type="string" required>
+      Allergen (drug, food, environmental)
+    </ResponseField>
+    
+    <ResponseField name="reaction" type="string">
+      Allergic reaction description
+    </ResponseField>
+    
+    <ResponseField name="severity" type="string">
+      Severity: `"mild"`, `"moderate"`, `"severe"`
+    </ResponseField>
+  </Expandable>
+</ResponseField>
+
+<ResponseField name="current_prompt" type="string">
+  The current clinical question or presenting complaint
+</ResponseField>
+
+<ResponseField name="raw_text" type="string">
+  Full anonymized input text (for agents that need complete context)
+</ResponseField>
+
+<ResponseField name="source_type" type="string">
+  Input source: `"text"`, `"fhir"`, `"ehr_pdf"`, `"ehr_csv"`
+</ResponseField>
+
+<ResponseField name="timestamp" type="string">
+  ISO 8601 timestamp when context was created
+</ResponseField>
+
+## Example
+
+```json
+{
+  "age": 45,
+  "gender": "male",
+  "weight_kg": 85.0,
+  "height_cm": 175.0,
+  "conditions": [
+    {
+      "code": "I10",
+      "display": "Essential hypertension",
+      "onset_date": "2020-03-15",
+      "status": "active"
+    },
+    {
+      "code": "E11.9",
+      "display": "Type 2 diabetes mellitus",
+      "onset_date": "2018-06-01",
+      "status": "active"
+    }
+  ],
+  "medications": [
+    {
+      "name": "Metformin",
+      "dose": "1000mg",
+      "frequency": "BID",
+      "route": "oral",
+      "status": "active"
+    },
+    {
+      "name": "Lisinopril",
+      "dose": "20mg",
+      "frequency": "once daily",
+      "route": "oral",
+      "status": "active"
+    }
+  ],
+  "labs": [
+    {
+      "name": "Hemoglobin A1c",
+      "value": "7.2",
+      "unit": "%",
+      "reference_range": "4.0-6.0",
+      "date": "2026-02-15",
+      "flag": "high"
+    },
+    {
+      "name": "Creatinine",
+      "value": "1.1",
+      "unit": "mg/dL",
+      "reference_range": "0.7-1.3",
+      "date": "2026-02-15",
+      "flag": ""
+    }
+  ],
+  "vitals": [
+    {
+      "name": "blood_pressure",
+      "value": "160/95",
+      "unit": "mmHg",
+      "date": "2026-03-03T10:30:00Z"
+    },
+    {
+      "name": "heart_rate",
+      "value": "110",
+      "unit": "bpm",
+      "date": "2026-03-03T10:30:00Z"
+    }
+  ],
+  "allergies": [
+    {
+      "substance": "Penicillin",
+      "reaction": "Rash",
+      "severity": "moderate"
+    }
+  ],
+  "current_prompt": "Patient presents with chest pain radiating to left arm, diaphoresis",
+  "raw_text": "45yo male with HTN, DM2 presents with chest pain radiating to left arm...",
+  "source_type": "text",
+  "timestamp": "2026-03-03T10:30:00Z"
+}
+```
+
+## Methods
+
+### to_clinical_summary()
+
+Returns a human-readable clinical summary string optimized for LLM prompts.
+
+```python
+patient = PatientContext(age=45, gender="male", ...)
+summary = patient.to_clinical_summary()
+```
+
+**Returns:**
+
+```text
+45-year-old male patient
+PMH: Essential hypertension, Type 2 diabetes mellitus
+Medications: Metformin 1000mg BID, Lisinopril 20mg once daily
+Allergies: Penicillin
+Labs: Hemoglobin A1c: 7.2 %, Creatinine: 1.1 mg/dL
+Vitals: blood_pressure: 160/95 mmHg, heart_rate: 110 bpm
+Presenting complaint: Patient presents with chest pain radiating to left arm, diaphoresis
+```
+
+## Usage
+
+All input endpoints return a `PatientContext`:
+
+- **POST /api/upload/fhir** - Parses FHIR R4 Bundle → `PatientContext`
+- **POST /api/upload/ehr** - Parses PDF/CSV → `PatientContext`
+- **Text input** - Parsed via NLP → `PatientContext`
+
+All agents accept `PatientContext` as input:
+
+```python
+from backend.agents.clinical import run_clinical_agent
+from backend.models.patient import PatientContext
+
+patient = PatientContext(
+    age=45,
+    gender="male",
+    current_prompt="Chest pain"
+)
+
+result = await run_clinical_agent(patient)
+```
+
+<Note>
+  `PatientContext` is the "common currency" for all ClinicalPilot components. This unified schema allows FHIR, EHR, and free-text inputs to be processed identically by the agent pipeline.
+</Note>

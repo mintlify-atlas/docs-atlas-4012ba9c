@@ -1,0 +1,270 @@
+---
+title: Introduction
+description: Multi-agent clinical decision support with debate-driven reasoning and real SOAP notes
+---
+
+<img
+  className="block dark:hidden"
+  src="/images/hero-light.png"
+  alt="ClinicalPilot Hero Light"
+/>
+<img
+  className="hidden dark:block"
+  src="/images/hero-dark.png"
+  alt="ClinicalPilot Hero Dark"
+/>
+
+## Why ClinicalPilot Exists
+
+Most clinical AI tools are a single LLM call with a long prompt. That works for demos, not for patients.
+
+ClinicalPilot runs **three specialized agents** — Clinical, Literature, Safety — through a **multi-round debate** with an adversarial Critic. They argue. They cite evidence. They disagree. After 2-3 rounds, a Synthesizer merges their output into a structured SOAP note, and a Medical Error Prevention Panel runs in parallel catching drug interactions, dosing issues, and contraindications.
+
+<Note>
+  **The result**: Fewer hallucinations, more differential diagnoses, actual PubMed citations, and safety alerts that a single model would miss.
+</Note>
+
+## Core Features
+
+<CardGroup cols={2}>
+  <Card title="Multi-Agent Debate" icon="comments">
+    3 specialist agents + Critic engage in 2-3 adversarial rounds with consensus-or-flag-for-human-review
+  </Card>
+  <Card title="Emergency Triage" icon="bolt">
+    Bypasses debate entirely — ESI scoring in under 5 seconds with immediate action cards
+  </Card>
+  <Card title="Medical Error Prevention" icon="shield-halved">
+    Drug-drug interactions, contraindications, renal/hepatic dosing alerts, pregnancy/pediatric/elderly flags
+  </Card>
+  <Card title="FHIR R4 + EHR Upload" icon="upload">
+    Drop in FHIR bundles, PDFs, CSVs, or type free-text clinical notes
+  </Card>
+  <Card title="PHI Anonymization" icon="user-lock">
+    Microsoft Presidio scrubs protected health information before anything hits an LLM
+  </Card>
+  <Card title="RAG Pipeline" icon="database">
+    LanceDB vector store for medical literature, PubMed E-utilities for live citations
+  </Card>
+  <Card title="AI Chat" icon="message">
+    Groq-powered conversational assistant (Llama 3.3 70B) for quick clinical Q&A — sub-second responses
+  </Card>
+  <Card title="Human-in-the-Loop" icon="user-check">
+    Doctor edits feed back into the debate engine for re-analysis
+  </Card>
+</CardGroup>
+
+## How It Works
+
+```mermaid
+graph TD
+    A[Input: FHIR / EHR / Text / Voice] --> B[Anonymizer: Presidio PHI Scrubbing]
+    B --> C[Parsers → Unified PatientContext]
+    C --> D[Debate Engine: 2-3 Rounds]
+    
+    D --> E[Clinical Agent]
+    D --> F[Literature Agent]
+    D --> G[Safety Agent]
+    
+    E --> H[Critic Agent]
+    F --> H
+    G --> H
+    
+    H --> I{Consensus?}
+    I -->|Yes| J[Synthesizer]
+    I -->|No| D
+    I -->|Max Rounds| K[Flag for Human Review]
+    
+    K --> J
+    
+    C --> L[Med Error Panel: Parallel]
+    
+    J --> M[SOAP Note + Safety Alerts + Citations]
+    L --> M
+```
+
+<Warning>
+  The full analysis pipeline makes ~14 LLM calls and takes approximately 100 seconds. For urgent cases, use **Emergency Mode** which targets sub-5 second responses.
+</Warning>
+
+## Tech Stack
+
+<CardGroup cols={3}>
+  <Card title="Backend" icon="server">
+    - Python 3.10+
+    - FastAPI + uvicorn
+    - Async architecture
+  </Card>
+  <Card title="AI & Agents" icon="brain">
+    - GPT-4o / GPT-4o-mini
+    - Groq Llama 3.3 70B
+    - MedGemma (optional)
+  </Card>
+  <Card title="Data & Storage" icon="database">
+    - LanceDB vector store
+    - PubMed E-utilities
+    - DrugBank + RxNorm + openFDA
+  </Card>
+  <Card title="Safety & Privacy" icon="lock">
+    - Microsoft Presidio
+    - spaCy en_core_web_lg
+    - PHI anonymization
+  </Card>
+  <Card title="Frontend" icon="desktop">
+    - React 18 (CDN)
+    - Tailwind CSS
+    - Zero build step
+  </Card>
+  <Card title="Observability" icon="chart-line">
+    - LangSmith tracing
+    - Token tracking
+    - Latency breakdown
+  </Card>
+</CardGroup>
+
+## What You Get
+
+<Tabs>
+  <Tab title="Analysis View">
+    - Free-text or voice input
+    - FHIR/CSV upload with sample data buttons
+    - Real-time WebSocket pipeline stages
+    - Full SOAP report with PDF export
+    - Doctor feedback loop
+  </Tab>
+  <Tab title="Emergency Mode">
+    - Fast-path triage
+    - ESI scoring
+    - Red flag identification
+    - Immediate action cards
+  </Tab>
+  <Tab title="Tools">
+    - Drug interaction checker (multi-drug, RxNorm-backed)
+    - BMI calculator
+    - MAP calculator
+    - Clinical reference tables
+  </Tab>
+  <Tab title="Imaging AI">
+    - Lung disease classifier
+    - Chest X-ray analysis
+    - Diabetic retinopathy detection
+    - Skin cancer screening
+  </Tab>
+  <Tab title="AI Chat">
+    - Conversational clinical Q&A
+    - Powered by Groq (Llama 3.3 70B)
+    - Fast, multi-turn conversations
+    - Evidence-based responses
+  </Tab>
+</Tabs>
+
+## Quick Example
+
+Here's what happens when you analyze a clinical case:
+
+<Steps>
+  <Step title="Input Patient Data">
+    ```text
+    45-year-old male presenting with acute chest pain radiating to left arm,
+    diaphoresis, and shortness of breath. History of hypertension and type 2
+    diabetes. Current medications: metformin 1000mg BID, lisinopril 20mg daily.
+    ```
+  </Step>
+  
+  <Step title="Debate Process">
+    - **Clinical Agent**: Proposes differential diagnoses (AMI, unstable angina, PE)
+    - **Literature Agent**: Searches PubMed for STEMI guidelines and diabetes cardiac risk
+    - **Safety Agent**: Flags metformin in acute coronary syndrome
+    - **Critic**: Challenges differential completeness, requests risk stratification
+    - **Round 2**: Agents refine with TIMI score, troponin interpretation
+  </Step>
+  
+  <Step title="Output SOAP Note">
+    ```json
+    {
+      "subjective": "45M presenting with acute chest pain...",
+      "objective": "Vital signs pending. Clinical exam suggests ACS...",
+      "assessment": [
+        {"diagnosis": "STEMI", "confidence": "high", "icd10": "I21.9"},
+        {"diagnosis": "Unstable Angina", "confidence": "medium", "icd10": "I20.0"},
+        {"diagnosis": "Pulmonary Embolism", "confidence": "low", "icd10": "I26.9"}
+      ],
+      "plan": "Immediate: STEMI protocol activation, ASA 325mg, O2..."
+    }
+    ```
+  </Step>
+  
+  <Step title="Safety Alerts">
+    - **Drug-Drug**: Lisinopril + high-dose potassium → hyperkalemia risk
+    - **Dosing**: Metformin — hold in acute illness (lactic acidosis risk)
+    - **Population**: Diabetes increases cardiac event mortality 2-3x
+  </Step>
+</Steps>
+
+## Performance Metrics
+
+Based on smoke test results:
+
+| Metric | Value |
+|--------|-------|
+| Full Analysis Time | ~100-120 seconds |
+| Emergency Mode | &lt;5 seconds |
+| LLM Calls per Analysis | ~14 (3 rounds × 4 agents + synthesis) |
+| Differential Diagnoses | 2-4 per case |
+| PubMed Citations | 3-5 per case |
+| Safety Flags | 1-3 per case |
+
+<Check>
+  Ready to get started? Head to the [Quickstart](/quickstart) to run your first analysis in under 5 minutes.
+</Check>
+
+## Use Cases
+
+<AccordionGroup>
+  <Accordion title="Emergency Department Triage">
+    Use Emergency Mode for rapid ESI scoring and red flag identification. The system bypasses the debate engine and returns actionable guidance in under 5 seconds.
+  </Accordion>
+  
+  <Accordion title="Differential Diagnosis Support">
+    The multi-agent debate process excels at generating comprehensive differential diagnoses by combining clinical reasoning, literature review, and safety analysis.
+  </Accordion>
+  
+  <Accordion title="Medication Safety Checks">
+    The Medical Error Prevention Panel runs in parallel on every case, checking for:
+    - Drug-drug interactions (DrugBank + RxNorm + FDA)
+    - Drug-disease contraindications
+    - Renal/hepatic dosing adjustments
+    - Pregnancy, pediatric, and elderly population flags
+  </Accordion>
+  
+  <Accordion title="Clinical Education & Training">
+    The debate process exposes the reasoning of each agent, making it valuable for:
+    - Medical student case reviews
+    - Resident training on differential diagnosis
+    - Understanding evidence-based medicine workflows
+  </Accordion>
+  
+  <Accordion title="EHR Integration">
+    Upload FHIR R4 bundles, PDFs, or CSV exports from any EHR system. The system handles:
+    - FHIR resource parsing (Patient, Condition, Observation, MedicationRequest)
+    - PDF text extraction
+    - CSV structured data parsing
+    - PHI anonymization before LLM processing
+  </Accordion>
+</AccordionGroup>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Get a working SOAP note analysis in 5 minutes
+  </Card>
+  <Card title="Installation" icon="download" href="/installation">
+    Complete setup guide with API keys and dependencies
+  </Card>
+  <Card title="Architecture" icon="sitemap" href="/concepts/architecture">
+    Deep dive into the multi-agent debate system
+  </Card>
+  <Card title="API Reference" icon="code" href="/api/overview">
+    Explore all endpoints and WebSocket streaming
+  </Card>
+</CardGroup>

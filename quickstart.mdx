@@ -1,80 +1,431 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: Quickstart
+description: Get your first SOAP note analysis running in 5 minutes
 ---
 
-## Get started in three steps
+## Prerequisites
 
-Get your documentation site running locally and make your first customization.
-
-### Step 1: Set up your local environment
-
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 2: Deploy your changes
-
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
-
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
-
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
-
-### Step 3: Go live
-
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
-
-## Next steps
-
-Now that you have your docs running, explore these key features:
+Before you begin, ensure you have:
 
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Python 3.10+" icon="python">
+    Download from [python.org](https://python.org) or use `brew install python@3.12`
+  </Card>
+  <Card title="OpenAI API Key" icon="key">
+    Get your key from [platform.openai.com](https://platform.openai.com/api-keys)
+  </Card>
 </CardGroup>
 
 <Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
+  The AI Chat feature requires a **Groq API key** (free at [console.groq.com](https://console.groq.com/keys)). The rest of the system works with just OpenAI.
 </Note>
+
+## Installation
+
+<Steps>
+  <Step title="Clone the Repository">
+    ```bash
+    git clone <repo-url> clinicalpilot
+    cd clinicalpilot
+    ```
+  </Step>
+
+  <Step title="Create Virtual Environment">
+    <CodeGroup>
+      ```bash macOS / Linux
+      python3 -m venv venv
+      source venv/bin/activate
+      ```
+
+      ```bash Windows
+      python -m venv venv
+      venv\Scripts\activate
+      ```
+    </CodeGroup>
+  </Step>
+
+  <Step title="Install Dependencies">
+    ```bash
+    pip install --upgrade pip
+    pip install -r requirements.txt
+    ```
+
+    <Warning>
+      This will download ~560MB for the spaCy language model. On macOS, you may see SSL certificate warnings — the app auto-patches this at startup.
+    </Warning>
+  </Step>
+
+  <Step title="Configure Environment Variables">
+    ```bash
+    cp .env.example .env
+    # Edit .env and add your API keys
+    ```
+
+    **Minimum required** in `.env`:
+    ```bash
+    OPENAI_API_KEY=sk-your-key-here
+    NCBI_EMAIL=your-email@example.com
+    ```
+
+    **Optional** (for AI Chat):
+    ```bash
+    GROQ_API_KEY=gsk_your-key-here
+    ```
+  </Step>
+
+  <Step title="Start the Server">
+    ```bash
+    python -m uvicorn backend.main:app --reload --port 8000
+    ```
+
+    You should see:
+    ```
+    INFO:     Uvicorn running on http://0.0.0.0:8000
+    INFO:     ClinicalPilot starting up...
+    INFO:     Tracing enabled: True
+    INFO:     ClinicalPilot ready.
+    ```
+  </Step>
+</Steps>
+
+## Your First Analysis
+
+<Tabs>
+  <Tab title="Web UI">
+    <Steps>
+      <Step title="Open the Frontend">
+        Navigate to [http://localhost:8000](http://localhost:8000) in your browser.
+      </Step>
+
+      <Step title="Enter Clinical Data">
+        In the **Analysis** tab, paste this example case:
+
+        ```text
+        45-year-old male presenting with acute chest pain radiating to left arm,
+        diaphoresis, and shortness of breath. History of hypertension and type 2
+        diabetes. Current medications: metformin 1000mg BID, lisinopril 20mg daily.
+        ```
+      </Step>
+
+      <Step title="Run Analysis">
+        Click **Analyze**. You'll see real-time updates:
+        - Parsing clinical input
+        - Running Clinical Agent
+        - Running Literature & Safety Agents
+        - Critic Agent reviewing
+        - Generating final SOAP note
+        - Running medication safety panel
+
+        <Note>
+          This takes ~100 seconds (14 LLM calls + external API lookups). Watch the WebSocket stream for progress.
+        </Note>
+      </Step>
+
+      <Step title="Review Results">
+        You'll get:
+        - **Full SOAP Note** (Subjective, Objective, Assessment, Plan)
+        - **Differential Diagnoses** with confidence scores and ICD-10 codes
+        - **PubMed Citations** (4-5 references)
+        - **Safety Alerts** (drug interactions, dosing warnings)
+        - **Medical Error Panel** (drug-drug interactions, contraindications)
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="cURL">
+    <Steps>
+      <Step title="Test Health Check">
+        ```bash
+        curl http://localhost:8000/api/health
+        ```
+
+        Expected response:
+        ```json
+        {
+          "status": "ok",
+          "service": "clinicalpilot",
+          "version": "1.0.0",
+          "model": "gpt-4o",
+          "local_llm": false
+        }
+        ```
+      </Step>
+
+      <Step title="Run Full Analysis">
+        ```bash
+        curl -X POST http://localhost:8000/api/analyze \
+          -H "Content-Type: application/json" \
+          -d '{
+            "text": "45-year-old male presenting with acute chest pain radiating to left arm, diaphoresis, and shortness of breath. History of hypertension and type 2 diabetes. Current medications: metformin 1000mg BID, lisinopril 20mg daily."
+          }'
+        ```
+
+        <Warning>
+          This will take ~100 seconds. You'll receive a JSON response with:
+          - `soap`: Full SOAP note structure
+          - `debate`: Debate state with all agent outputs
+          - `med_error_panel`: Safety alerts and drug interactions
+        </Warning>
+      </Step>
+
+      <Step title="Try Emergency Mode">
+        For urgent cases, use the fast-path endpoint:
+
+        ```bash
+        curl -X POST http://localhost:8000/api/emergency \
+          -H "Content-Type: application/json" \
+          -d '{
+            "text": "Unconscious patient, no pulse, bystander CPR in progress"
+          }'
+        ```
+
+        Returns in **&lt;5 seconds** with:
+        - ESI triage score
+        - Top 3 differential diagnoses
+        - Red flags
+        - Immediate action items
+      </Step>
+    </Steps>
+  </Tab>
+
+  <Tab title="Python SDK">
+    ```python
+    import requests
+
+    # Full Analysis
+    response = requests.post(
+        "http://localhost:8000/api/analyze",
+        json={
+            "text": """
+            45-year-old male presenting with acute chest pain radiating to left arm,
+            diaphoresis, and shortness of breath. History of hypertension and type 2
+            diabetes. Current medications: metformin 1000mg BID, lisinopril 20mg daily.
+            """
+        },
+        timeout=180  # Analysis takes ~100s
+    )
+
+    result = response.json()
+
+    # Extract SOAP note
+    soap = result["soap"]
+    print(f"Subjective: {soap['subjective']}")
+    print(f"Assessment: {len(soap['assessment'])} differentials")
+
+    # Extract safety alerts
+    med_panel = result["med_error_panel"]
+    print(f"Drug interactions: {len(med_panel['drug_interactions'])}")
+    print(f"Dosing alerts: {len(med_panel['dosing_alerts'])}")
+
+    # Emergency Mode (fast)
+    emergency_response = requests.post(
+        "http://localhost:8000/api/emergency",
+        json={"text": "Unconscious patient, no pulse, CPR in progress"},
+        timeout=10
+    )
+
+    emergency = emergency_response.json()["emergency"]
+    print(f"ESI Score: {emergency['esi_score']}")
+    print(f"Red flags: {emergency['red_flags']}")
+    ```
+  </Tab>
+</Tabs>
+
+## Understanding the Output
+
+### SOAP Note Structure
+
+```json
+{
+  "subjective": "Patient-reported symptoms and history...",
+  "objective": "Clinical findings, vital signs, exam results...",
+  "assessment": [
+    {
+      "diagnosis": "Acute Myocardial Infarction (STEMI)",
+      "confidence": "high",
+      "icd10": "I21.9",
+      "reasoning": "Typical chest pain radiation, risk factors, urgent presentation"
+    },
+    {
+      "diagnosis": "Unstable Angina",
+      "confidence": "medium",
+      "icd10": "I20.0",
+      "reasoning": "Alternative if troponin negative"
+    }
+  ],
+  "plan": "Immediate: STEMI protocol activation, ASA 325mg, O2...",
+  "citations": [
+    {
+      "pmid": "33501848",
+      "title": "2020 ESC Guidelines for ACS",
+      "relevance": "STEMI management protocol"
+    }
+  ],
+  "uncertainty": "Awaiting troponin, ECG confirmation needed",
+  "model_used": "gpt-4o",
+  "latency_ms": 102450
+}
+```
+
+### Medical Error Panel
+
+```json
+{
+  "drug_interactions": [
+    {
+      "drugs": ["Lisinopril", "Potassium"],
+      "severity": "major",
+      "mechanism": "ACE inhibitor + K supplement → hyperkalemia",
+      "recommendation": "Monitor serum K+ closely"
+    }
+  ],
+  "dosing_alerts": [
+    {
+      "drug": "Metformin",
+      "alert": "Hold in acute coronary syndrome",
+      "reasoning": "Lactic acidosis risk"
+    }
+  ],
+  "population_flags": [
+    {
+      "population": "diabetes",
+      "note": "2-3x increased cardiac mortality"
+    }
+  ]
+}
+```
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Try Emergency Mode" icon="bolt">
+    Test the fast-path triage system for urgent cases — returns ESI scores and action items in &lt;5 seconds.
+  </Card>
+  
+  <Card title="Upload FHIR Data" icon="upload">
+    ```bash
+    curl -X POST http://localhost:8000/api/upload/fhir \
+      -H "Content-Type: application/json" \
+      -d @data/sample_fhir/stemi_case.json
+    ```
+  </Card>
+  
+  <Card title="Test AI Chat" icon="message">
+    Ask clinical questions via the `/api/chat` endpoint:
+    ```bash
+    curl -X POST http://localhost:8000/api/chat \
+      -H "Content-Type: application/json" \
+      -d '{
+        "messages": [
+          {"role": "user", "content": "What are the red flags for chest pain?"}
+        ]
+      }'
+    ```
+  </Card>
+  
+  <Card title="Check Drug Interactions" icon="pills">
+    ```bash
+    curl "http://localhost:8000/api/safety-check?drugs=metformin,lisinopril,aspirin"
+    ```
+  </Card>
+</CardGroup>
+
+## WebSocket Streaming
+
+For real-time progress updates, use the WebSocket endpoint:
+
+```javascript
+const ws = new WebSocket('ws://localhost:8000/ws/analyze');
+
+ws.onopen = () => {
+  ws.send(JSON.stringify({
+    text: "45-year-old male with acute chest pain..."
+  }));
+};
+
+ws.onmessage = (event) => {
+  const msg = JSON.parse(event.data);
+  
+  if (msg.type === 'status') {
+    console.log(`Stage: ${msg.stage} - ${msg.detail}`);
+  }
+  
+  if (msg.type === 'agent_result') {
+    console.log(`${msg.agent} agent completed:`, msg.data);
+  }
+  
+  if (msg.type === 'complete') {
+    console.log('SOAP Note:', msg.soap);
+    console.log('Safety Panel:', msg.med_error_panel);
+    ws.close();
+  }
+};
+```
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="ModuleNotFoundError: No module named 'backend'">
+    Make sure you're running from the project root:
+    ```bash
+    cd /path/to/clinicalpilot
+    python -m uvicorn backend.main:app --reload
+    ```
+  </Accordion>
+  
+  <Accordion title="SSL Certificate Errors (macOS)">
+    The app auto-patches SSL using certifi. If you still see errors:
+    ```bash
+    /Applications/Python\ 3.12/Install\ Certificates.command
+    ```
+  </Accordion>
+  
+  <Accordion title="Analysis Takes Too Long / Times Out">
+    The full pipeline makes 14 LLM calls and takes ~100 seconds. This is expected. For faster results:
+    - Use **Emergency Mode** (`/api/emergency`) for &lt;5s responses
+    - Ensure your OpenAI API key has sufficient quota
+    - Check your network latency to OpenAI servers
+  </Accordion>
+  
+  <Accordion title="No GROQ_API_KEY - Chat endpoint returns 503">
+    The AI Chat feature requires a Groq API key. Get one free at [console.groq.com](https://console.groq.com/keys) and add to `.env`:
+    ```bash
+    GROQ_API_KEY=gsk_your-key-here
+    ```
+    
+    Alternatively, the chat endpoint now falls back to OpenAI if `OPENAI_API_KEY` is set.
+  </Accordion>
+  
+  <Accordion title="SpaCy Model Download Fails">
+    Install directly via pip instead of `spacy download`:
+    ```bash
+    pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.7.1/en_core_web_lg-3.7.1-py3-none-any.whl
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## What's Next?
+
+<Steps>
+  <Step title="Explore the Architecture">
+    Learn how the multi-agent debate system works under the hood.
+    
+    [Read Architecture Docs →](/concepts/architecture)
+  </Step>
+  
+  <Step title="Configure Advanced Features">
+    Set up LangSmith tracing, local LLMs with Ollama, and RAG customization.
+    
+    [See Installation Guide →](/installation)
+  </Step>
+  
+  <Step title="API Reference">
+    Dive into all available endpoints, request/response schemas, and WebSocket events.
+    
+    [Browse API Docs →](/api/overview)
+  </Step>
+</Steps>
+
+<Check>
+  You just ran your first multi-agent clinical analysis! The system generated differential diagnoses, searched PubMed for evidence, checked for drug interactions, and synthesized a complete SOAP note.
+</Check>

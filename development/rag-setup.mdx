@@ -1,0 +1,340 @@
+---
+title: "RAG Setup (LanceDB)"
+description: "Initialize and populate the vector store for medical literature retrieval"
+---
+
+ClinicalPilot uses **LanceDB** as its embedded vector database for Retrieval-Augmented Generation (RAG). This enables agents to cite medical literature and ground their reasoning in evidence.
+
+## Why LanceDB?
+
+- **Serverless**: No separate database server required
+- **Embedded**: Runs in-process with your application
+- **Fast**: Native vector search with disk-based persistence
+- **Zero cost**: No cloud infrastructure or API charges
+
+## Architecture
+
+```
+Query → Embeddings (all-MiniLM-L6-v2)
+          ↓
+      LanceDB Vector Search
+          ↓
+    Top-K Similar Documents
+          ↓
+    Literature Agent (GPT-4o-mini)
+```
+
+## Installation
+
+LanceDB is included in `requirements.txt`. No additional installation needed.
+
+```bash
+pip install lancedb sentence-transformers
+```
+
+## Initialization
+
+<Steps>
+  <Step title="Auto-Initialization">
+    LanceDB auto-creates the vector store on first run:
+
+    ```bash
+    python -m uvicorn backend.main:app --reload
+    ```
+
+    Database path: `data/lancedb/` (configurable via `LANCEDB_PATH` in `.env`)
+  </Step>
+
+  <Step title="Manual Initialization">
+    To explicitly initialize the database:
+
+    ```bash
+    python -m backend.rag.lancedb_store --init
+    ```
+
+    Output:
+    ```
+    Initializing LanceDB...
+    ✓ LanceDB initialized at /path/to/clinicalpilot/data/lancedb
+    ```
+  </Step>
+
+  <Step title="Verify Setup">
+    Check that the database was created:
+
+    ```bash
+    ls -la data/lancedb/
+    ```
+
+    You should see:
+    ```
+    medical_knowledge.lance/
+    ```
+  </Step>
+</Steps>
+
+## Embedding Model
+
+ClinicalPilot uses **all-MiniLM-L6-v2** from sentence-transformers:
+
+- **Dimension**: 384
+- **Model size**: ~80MB
+- **Speed**: ~1000 sentences/second on CPU
+- **Quality**: Optimized for semantic similarity
+
+<Info>
+The embedding model downloads automatically on first use (~80MB). Subsequent runs use the cached model.
+</Info>
+
+## Ingesting Documents
+
+### From Directory
+
+Ingest all `.txt`, `.md`, and `.pdf` files from a directory:
+
+```bash
+python -m backend.rag.lancedb_store --ingest /path/to/documents
+```
+
+Example:
+```bash
+# Create a directory for medical literature
+mkdir -p data/rag_documents
+
+# Add your medical PDFs, guidelines, etc.
+cp ~/Downloads/clinical_guidelines.pdf data/rag_documents/
+
+# Ingest
+python -m backend.rag.lancedb_store --ingest data/rag_documents/
+```
+
+Output:
+```
+✓ Ingested 127 chunks from data/rag_documents/
+```
+
+### Programmatic Ingestion
+
+Add documents from Python code:
+
+```python
+from backend.rag.lancedb_store import add_documents
+
+texts = [
+    "Aspirin 81mg daily reduces cardiovascular risk in patients with CAD.",
+    "Beta-blockers are contraindicated in severe asthma.",
+]
+
+sources = ["AHA Guidelines 2024", "GINA Guidelines 2024"]
+categories = ["cardiology", "pulmonology"]
+
+count = add_documents(texts, sources, categories)
+print(f"Added {count} documents")
+```
+
+## Document Chunking
+
+Documents are automatically split into **500-character chunks** with **50-character overlap** to preserve context.
+
+<Info>
+Chunking ensures that embedding quality remains high and search results are granular. A 10-page PDF might generate 50-100 chunks.
+</Info>
+
+### Chunking Parameters
+
+Edit `backend/rag/lancedb_store.py` to customize:
+
+```python
+def _chunk_text(text: str, chunk_size: int = 500, overlap: int = 50):
+    # Adjust chunk_size and overlap as needed
+    ...
+```
+
+## Searching the Vector Store
+
+### From Python
+
+```python
+from backend.rag.lancedb_store import search
+
+results = search(
+    query="What are the contraindications for beta-blockers?",
+    top_k=5
+)
+
+for result in results:
+    print(f"Score: {result['score']:.3f}")
+    print(f"Source: {result['source']}")
+    print(f"Text: {result['text'][:100]}...\n")
+```
+
+### From API
+
+The Literature Agent automatically searches LanceDB when processing cases. No manual API calls needed.
+
+## Configuration
+
+### Environment Variables
+
+```bash
+# .env
+LANCEDB_PATH=data/lancedb
+```
+
+### Absolute Path
+
+You can use an absolute path:
+
+```bash
+LANCEDB_PATH=/var/lib/clinicalpilot/lancedb
+```
+
+Relative paths are resolved from the project root.
+
+## Schema
+
+LanceDB table schema:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `text` | `str` | Document chunk text |
+| `source` | `str` | Source file or reference |
+| `category` | `str` | Category (e.g., "cardiology", "pharmacology") |
+| `vector` | `list[float]` | 384-dimensional embedding |
+
+## Performance
+
+### Search Latency
+
+- **10K documents**: ~10-20ms
+- **100K documents**: ~50-100ms
+- **1M documents**: ~200-500ms
+
+<Info>
+LanceDB uses disk-based indices, so performance scales well even with large datasets. RAM usage remains low (~100-200MB).
+</Info>
+
+### Embedding Latency
+
+- **Single query**: ~5-10ms (CPU)
+- **Batch (100 docs)**: ~500ms (CPU)
+- **Batch (1000 docs)**: ~5s (CPU)
+
+## Integration with Agents
+
+The **Literature Agent** (`backend/agents/literature.py`) automatically queries LanceDB:
+
+```python
+from backend.rag.lancedb_store import search
+
+# Inside Literature Agent
+rag_results = search(patient_context.chief_complaint, top_k=5)
+
+# Agent uses RAG results + PubMed citations
+prompt = f"""
+Evidence from local knowledge base:
+{rag_results}
+
+Evidence from PubMed:
+{pubmed_results}
+
+Provide clinical recommendations...
+"""
+```
+
+## Best Practices
+
+<Warning>
+**Do not commit the `data/lancedb/` directory to Git.** It can grow to several GB. Add it to `.gitignore`.
+</Warning>
+
+### Recommended Content
+
+1. **Clinical Practice Guidelines** (AHA, ACC, ACCP, etc.)
+2. **Pharmacology References** (DrugBank extracts, FDA labels)
+3. **Differential Diagnosis Tables**
+4. **Your Organization's Protocols** (internal SOPs, pathways)
+
+### Avoiding Hallucinations
+
+- **Cite sources**: Always include `source` metadata so agents can reference guidelines
+- **Keep chunks focused**: Don't mix unrelated topics in the same document
+- **Update regularly**: Medical knowledge changes — refresh your RAG store quarterly
+
+## Backup and Restore
+
+### Backup
+
+```bash
+tar -czf lancedb_backup.tar.gz data/lancedb/
+```
+
+### Restore
+
+```bash
+tar -xzf lancedb_backup.tar.gz
+```
+
+## Troubleshooting
+
+### "Table not found" Error
+
+```bash
+# Re-initialize the database
+python -m backend.rag.lancedb_store --init
+```
+
+### Search Returns No Results
+
+Check that documents were ingested:
+
+```python
+from backend.rag.lancedb_store import get_table
+
+table = get_table()
+print(f"Total documents: {table.count_rows()}")
+```
+
+### Embedding Model Download Fails
+
+```bash
+# Pre-download the model
+python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('all-MiniLM-L6-v2')"
+```
+
+### "lancedb not installed" Warning
+
+```bash
+pip install lancedb --upgrade
+```
+
+## Advanced: Custom Embeddings
+
+To use OpenAI embeddings instead of sentence-transformers:
+
+```python
+# backend/rag/embeddings.py
+import openai
+
+def embed_texts(texts: list[str]) -> list[list[float]]:
+    response = openai.embeddings.create(
+        model="text-embedding-3-small",
+        input=texts
+    )
+    return [e.embedding for e in response.data]
+```
+
+<Warning>
+OpenAI embeddings have **1536 dimensions** (vs 384 for all-MiniLM-L6-v2). You'll need to re-create the LanceDB table and re-ingest all documents.
+</Warning>
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Observability" icon="chart-line" href="/development/observability">
+    Monitor RAG retrieval quality with LangSmith tracing
+  </Card>
+  <Card title="Testing" icon="flask" href="/development/testing">
+    Write tests to validate RAG search results
+  </Card>
+</CardGroup>

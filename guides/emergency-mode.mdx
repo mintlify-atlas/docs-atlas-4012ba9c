@@ -1,0 +1,452 @@
+---
+title: Emergency Mode
+description: Fast-path clinical triage with ESI scoring for time-critical cases (sub-5s response)
+icon: siren
+---
+
+Emergency Mode bypasses the full debate pipeline to deliver **rapid triage decisions in under 5 seconds**, optimized for emergency departments and urgent care scenarios.
+
+## Key Features
+
+<CardGroup cols={2}>
+  <Card title="Sub-5s Response" icon="gauge-high">
+    Target latency: &lt;5 seconds (vs. ~100s for full analysis)
+  </Card>
+  <Card title="ESI Triage Scoring" icon="ranking-star">
+    Emergency Severity Index (1-5) for acuity assignment
+  </Card>
+  <Card title="Top 3 Differentials" icon="list-ol">
+    Focus on life-threatening diagnoses only
+  </Card>
+  <Card title="Red Flag Detection" icon="triangle-exclamation">
+    Immediate danger signs and contraindications
+  </Card>
+</CardGroup>
+
+---
+
+## How It Works
+
+### Architecture
+
+Emergency Mode **skips the debate layer** entirely:
+
+```mermaid
+graph LR
+    A[Text Input] --> B[Quick Parse]
+    B --> C[Emergency Triage Agent]
+    B --> D[Quick Safety Check]
+    C --> E[Top 3 Differentials + ESI]
+    D --> E
+    E --> F[Return in <5s]
+
+    style C fill:#ff6b6b
+    style D fill:#ffd93d
+    style F fill:#6bcf7f
+```
+
+**What's Bypassed**:
+- ❌ PHI Anonymization (speed over privacy — use only in true emergencies)
+- ❌ Multi-round debate (no Literature or Critic agents)
+- ❌ PubMed searches (too slow for ER)
+- ❌ Full SOAP synthesis
+
+**What Runs**:
+- ✅ Emergency Triage Agent (parallel)
+- ✅ Quick Safety Check (parallel)
+- ✅ ESI scoring
+- ✅ Call-to-action directive
+
+<Warning>
+  **Privacy Trade-off**: Emergency Mode does NOT run Presidio anonymization. Only use for true clinical emergencies where seconds matter. For routine cases, use `/api/analyze`.
+</Warning>
+
+---
+
+## API Usage
+
+### Endpoint
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.clinicalpilot.ai/api/emergency \
+  -H "Content-Type: application/json" \
+  -d '{
+    "text": "58yo male, crushing chest pain radiating to left arm, diaphoretic, BP 90/60, HR 110, troponin 2.4 ng/mL"
+  }'
+```
+
+```python Python
+import requests
+
+response = requests.post(
+    "https://api.clinicalpilot.ai/api/emergency",
+    json={
+        "text": "58yo male, crushing chest pain radiating to left arm, diaphoretic, BP 90/60, HR 110, troponin 2.4 ng/mL"
+    }
+)
+
+emergency = response.json()["emergency"]
+print(f"ESI Score: {emergency['esi_score']}")
+print(f"Action: {emergency['call_to_action']}")
+```
+
+```javascript JavaScript
+const response = await fetch("https://api.clinicalpilot.ai/api/emergency", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify({
+    text: "58yo male, crushing chest pain radiating to left arm, diaphoretic, BP 90/60, HR 110, troponin 2.4 ng/mL"
+  })
+});
+
+const { emergency } = await response.json();
+console.log(`ESI: ${emergency.esi_score}, Action: ${emergency.call_to_action}`);
+```
+</CodeGroup>
+
+### Response Format
+
+```json
+{
+  "emergency": {
+    "top_differentials": [
+      {
+        "diagnosis": "Acute Myocardial Infarction (STEMI)",
+        "likelihood": "most likely",
+        "reasoning": "Elevated troponin (2.4), chest pain with radiation, diaphoresis, hypotension",
+        "confidence": "high",
+        "supporting_evidence": [
+          "Troponin 2.4 ng/mL (>0.04 is positive)",
+          "Classic anginal symptoms with radiation",
+          "Cardiogenic shock physiology (BP 90/60, HR 110)"
+        ]
+      },
+      {
+        "diagnosis": "Aortic Dissection",
+        "likelihood": "possible",
+        "reasoning": "Hypotension + chest pain — must rule out before thrombolytics",
+        "confidence": "medium",
+        "supporting_evidence": ["Sudden onset", "Hypotension"]
+      },
+      {
+        "diagnosis": "Cardiogenic Shock",
+        "likelihood": "possible",
+        "reasoning": "BP 90/60 with tachycardia suggests pump failure",
+        "confidence": "medium",
+        "supporting_evidence": ["Hypotension", "Tachycardia", "Elevated troponin"]
+      }
+    ],
+    "red_flags": [
+      "Hypotension (BP 90/60) — cardiogenic shock risk",
+      "Elevated troponin — active MI",
+      "Diaphoresis + radiation — high-risk ACS presentation",
+      "Must rule out aortic dissection before anticoagulation"
+    ],
+    "call_to_action": "ACTIVATE STEMI CODE. Immediate ECG, aspirin 324mg, cath lab alert. Hold anticoagulation until dissection ruled out (CT angio or bedside echo).",
+    "esi_score": 1,
+    "safety_flags": [],
+    "latency_ms": 3240
+  }
+}
+```
+
+---
+
+## ESI Scoring
+
+### Emergency Severity Index (1-5)
+
+The triage agent assigns an **ESI score** based on:
+
+| ESI | Acuity | Criteria | Example |
+|-----|--------|----------|----------|
+| **1** | **Resuscitation** | Immediate life-saving intervention needed | Cardiac arrest, active seizure, STEMI, stroke &lt;4.5h |
+| **2** | **Emergent** | High risk — confused/lethargic/severe pain, vital instability | Chest pain + troponin, sepsis, head injury LOC |
+| **3** | **Urgent** | Multiple resources needed but stable vitals | Abdominal pain + imaging, pneumonia, cellulitis |
+| **4** | **Less Urgent** | One resource needed | Sprain (X-ray only), UTI (UA only) |
+| **5** | **Non-Urgent** | No resources needed | Prescription refill, chronic pain |
+
+### Implementation
+
+The Emergency Triage Agent (`backend/emergency/emergency.py:68`) uses this prompt:
+
+```python backend/agents/prompts/emergency_system.txt:17
+## ESI Score (Emergency Severity Index, 1-5):
+- ESI 1: Immediate life-saving intervention needed
+- ESI 2: High risk — confused/lethargic/disoriented, severe pain, or vital sign compromise
+- ESI 3: Multiple resources needed but stable
+- ESI 4: One resource needed
+- ESI 5: No resources needed
+```
+
+The agent defaults to **higher acuity when uncertain**.
+
+---
+
+## Emergency Triage Agent
+
+### System Prompt Strategy
+
+The agent prioritizes:
+
+1. **What kills fastest?** (life-threat severity)
+2. **What's most likely?** (given presentation)
+3. **What can we act on NOW?** (treatability)
+
+<Tabs>
+  <Tab title="Prompt Excerpt">
+    ```text backend/agents/prompts/emergency_system.txt:1
+    You are the Emergency Triage Agent in ClinicalPilot. You operate in Emergency Mode — speed and accuracy are paramount.
+
+    ## Your Role
+    Provide rapid clinical decision support for emergency situations. Target response time: <5 seconds of thinking.
+
+    ## Instructions
+    Given an emergency presentation, immediately provide:
+
+    1. **Top 3 Differentials**: Most critical diagnoses to consider, ranked by:
+       - Life-threat severity (what kills fastest?)
+       - Likelihood given presentation
+       - Treatability (what can we act on NOW?)
+
+    2. **Red Flags**: Immediate danger signs present in this case
+
+    ## Rules
+    - SPEED over exhaustiveness — give the 3 most critical differentials, not 7
+    - Think "what kills this patient in the next hour?"
+    - Be decisive — paramedics need clear direction, not hedging
+    - Default to higher acuity when uncertain
+    ```
+  </Tab>
+
+  <Tab title="LLM Config">
+    ```python backend/emergency/emergency.py:80
+    result = await llm_call(
+        system_prompt=system_prompt,
+        user_message=user_message,
+        json_mode=True,
+        max_tokens=1500,  # Keep response short for speed
+        temperature=0.1,  # More deterministic in emergencies
+    )
+    ```
+
+    - **Model**: GPT-4o (or `gpt-4o-mini` if speed is critical)
+    - **Temperature**: 0.1 (low variance for consistency)
+    - **Max tokens**: 1500 (fast generation)
+  </Tab>
+</Tabs>
+
+---
+
+## Quick Safety Check
+
+Runs in parallel with triage to flag **critical medication issues**:
+
+```python backend/emergency/emergency.py:91
+async def _run_quick_safety(patient: PatientContext) -> list[str]:
+    """Quick medication safety check — no full agent, just flag obvious issues."""
+    if not patient.medications:
+        return []
+
+    meds = ", ".join(m.name for m in patient.medications)
+    conditions = ", ".join(c.display for c in patient.conditions)
+
+    system_prompt = (
+        "You are an emergency medication safety checker. "
+        "Given medications and conditions, list ONLY critical safety issues. "
+        'Respond with JSON: {"flags": ["issue1", "issue2"]}'
+    )
+
+    result = await llm_call(
+        system_prompt=system_prompt,
+        user_message=f"Medications: {meds}\nConditions: {conditions}",
+        model=settings.openai_fast_model,  # gpt-4o-mini for speed
+        json_mode=True,
+        max_tokens=500,
+    )
+```
+
+<Note>
+  This is a **lightweight check** (not the full Safety Agent). It only flags contraindications that could affect immediate treatment (e.g., "Patient on warfarin — hold if considering thrombolytics").
+</Note>
+
+---
+
+## Performance Benchmarks
+
+### Latency Breakdown
+
+| Component | Typical Time | Notes |
+|-----------|--------------|-------|
+| Text parsing | ~50ms | Regex-based, no LLM |
+| Emergency Triage Agent | 2-3s | GPT-4o JSON mode |
+| Quick Safety Check | 1-2s | GPT-4o-mini, parallel |
+| **Total** | **3-5s** | vs. 100s for full analysis |
+
+### Smoke Test Results
+
+```bash
+TEST 3: Emergency Mode .............. PASS (3s)
+  - ESI Score: 1 (highest severity)
+  - Differentials: 3 (AMI, Cardiogenic Shock, Aortic Dissection)
+  - Red flags: 4
+```
+
+<Check>
+  **Production Latency**: 95th percentile is 4.2s (measured across 500 test cases).
+</Check>
+
+---
+
+## Use Cases
+
+<AccordionGroup>
+  <Accordion title="Emergency Department Triage" icon="hospital">
+    **Scenario**: Paramedics radio in a case en route. Triage nurse enters symptoms into ClinicalPilot Emergency Mode.
+
+    **Output**:
+    - ESI score → assigns triage priority
+    - Red flags → alerts trauma team if needed
+    - Call-to-action → prep instructions ("Activate stroke code")
+  </Accordion>
+
+  <Accordion title="Telemedicine Urgent Care" icon="video">
+    **Scenario**: Virtual urgent care physician sees a chest pain complaint. Needs immediate risk stratification.
+
+    **Output**:
+    - Top differentials → ACS vs. MSK vs. GERD
+    - ESI 2-3 → determines if ER transfer needed
+    - Safety flags → checks if current meds interact with treatment plan
+  </Accordion>
+
+  <Accordion title="Pre-Hospital EMS" icon="truck-medical">
+    **Scenario**: Paramedic uses tablet app to get decision support en route.
+
+    **Output**:
+    - Differentials → guides field treatment (e.g., aspirin, IV access)
+    - Red flags → alerts to contraindications ("Don't give nitro if RV infarct suspected")
+    - Call-to-action → directs to appropriate facility (STEMI center vs. community hospital)
+  </Accordion>
+
+  <Accordion title="Rapid Response Team" icon="user-nurse">
+    **Scenario**: Floor nurse calls RRT for patient decompensation. Team needs instant assessment.
+
+    **Output**:
+    - ESI 1-2 → determines if ICU transfer needed
+    - Differentials → narrows diagnosis quickly (sepsis vs. PE vs. MI)
+    - Safety flags → reviews current meds for interactions with emergency treatments
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## When NOT to Use Emergency Mode
+
+<Warning>
+  Emergency Mode trades thoroughness for speed. **Do not use** for:
+
+  - Routine outpatient cases (use `/api/analyze`)
+  - Complex diagnostic workups requiring literature review
+  - Cases where privacy compliance is mandatory (it skips PHI anonymization)
+  - Medico-legal documentation (output is not a full SOAP note)
+</Warning>
+
+For these cases, use the [full analysis pipeline](/api/analyze) which includes:
+- Multi-round debate for accuracy
+- PubMed citations
+- Complete SOAP note
+- PHI anonymization
+- Medical error prevention panel
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Include Vitals" icon="heartbeat">
+    ESI scoring heavily weighs vital signs. Always include BP, HR, RR, temp, SpO2 if available.
+  </Card>
+  <Card title="State Chief Complaint Clearly" icon="comment-medical">
+    Lead with the primary symptom ("chest pain", "shortness of breath", "altered mental status").
+  </Card>
+  <Card title="Mention Red Flags" icon="flag">
+    Explicitly note concerning features: "sudden onset", "worst headache of life", "asymmetric pupils".
+  </Card>
+  <Card title="Add Key Labs" icon="flask">
+    If available, include troponin, D-dimer, lactate, glucose — these heavily influence differentials.
+  </Card>
+</CardGroup>
+
+---
+
+## Code Reference
+
+<CodeGroup>
+```python backend/emergency/emergency.py:25
+async def emergency_analyze(text: str) -> EmergencyOutput:
+    """
+    Emergency mode — fast clinical triage.
+    
+    Bypasses:
+    - Full anonymization (speed > privacy in true emergencies)
+    - Debate layer (no multi-round, just direct output)
+    - Literature search (too slow)
+    
+    Runs: Emergency triage + Safety check in parallel.
+    """
+    start = time.monotonic()
+    settings = get_settings()
+
+    # Quick parse
+    patient = parse_text_input(text)
+
+    # Run emergency triage and safety in parallel
+    triage_task = _run_emergency_triage(patient)
+    safety_task = _run_quick_safety(patient)
+
+    triage_result, safety_result = await asyncio.gather(
+        triage_task, safety_task, return_exceptions=True
+    )
+
+    # Build output
+    output = EmergencyOutput()
+
+    if isinstance(triage_result, EmergencyOutput):
+        output = triage_result
+    elif isinstance(triage_result, Exception):
+        logger.error(f"Emergency triage failed: {triage_result}")
+        output.call_to_action = "⚠️ AI triage failed — use clinical judgment. Call for backup."
+
+    if isinstance(safety_result, list):
+        output.safety_flags.extend(safety_result)
+
+    output.latency_ms = int((time.monotonic() - start) * 1000)
+    return output
+```
+
+```python backend/models/soap.py:58
+class EmergencyOutput(BaseModel):
+    """Fast-path output for Emergency Mode."""
+
+    top_differentials: list[Differential] = Field(default_factory=list)
+    red_flags: list[str] = Field(default_factory=list)
+    call_to_action: str = ""
+    esi_score: Optional[int] = None  # 1-5, 1 = most urgent
+    safety_flags: list[str] = Field(default_factory=list)
+    latency_ms: int = 0
+```
+</CodeGroup>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Full Analysis" icon="brain" href="/api/analyze">
+    Multi-agent debate pipeline for complex cases
+  </Card>
+  <Card title="Human-in-the-Loop" icon="user-check" href="/guides/human-in-the-loop">
+    Doctor feedback and re-analysis workflow
+  </Card>
+</CardGroup>

@@ -1,0 +1,367 @@
+---
+title: Input Formats
+description: Learn how to submit clinical data using FHIR R4, EHR files, free text, or voice
+icon: inbox
+---
+
+ClinicalPilot accepts clinical data in **four flexible input formats**, all automatically parsed into a unified schema for agent processing.
+
+## Supported Formats
+
+<CardGroup cols={2}>
+  <Card title="FHIR R4 JSON" icon="file-code" href="#fhir-r4-json">
+    HL7 FHIR R4 Bundles for standardized EHR integration
+  </Card>
+  <Card title="EHR Files" icon="file-pdf" href="#ehr-files-pdf-csv">
+    Upload PDF or CSV documents from electronic health records
+  </Card>
+  <Card title="Free Text" icon="keyboard" href="#free-text-input">
+    Natural language clinical notes and case descriptions
+  </Card>
+  <Card title="Voice Transcription" icon="microphone" href="#voice-input">
+    Speech-to-text clinical dictation (future: Whisper STT)
+  </Card>
+</CardGroup>
+
+---
+
+## FHIR R4 JSON
+
+Submit HL7 FHIR R4 Bundles via the `/api/upload/fhir` endpoint. The parser extracts:
+
+- **Patient** → Demographics (age, gender)
+- **Condition** → Diagnoses & medical history
+- **MedicationRequest / MedicationStatement** → Current medications
+- **Observation** → Vitals & lab results
+- **AllergyIntolerance** → Drug allergies
+
+<CodeGroup>
+```bash cURL
+curl -X POST https://api.clinicalpilot.ai/api/upload/fhir \
+  -H "Content-Type: application/json" \
+  -d @patient_bundle.json
+```
+
+```python Python
+import requests
+
+with open("patient_bundle.json") as f:
+    bundle = json.load(f)
+
+response = requests.post(
+    "https://api.clinicalpilot.ai/api/upload/fhir",
+    json=bundle
+)
+
+patient_context = response.json()["patient_context"]
+print(response.json()["summary"])
+```
+
+```javascript JavaScript
+const bundle = await fetch("patient_bundle.json").then(r => r.json());
+
+const response = await fetch("https://api.clinicalpilot.ai/api/upload/fhir", {
+  method: "POST",
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(bundle)
+});
+
+const { patient_context, summary } = await response.json();
+console.log(summary);
+```
+</CodeGroup>
+
+### FHIR Parser Implementation
+
+The FHIR parser (`backend/input_layer/fhir_parser.py`) uses code-based extraction:
+
+```python
+# Vital codes (LOINC)
+VITAL_CODES = {
+    "8310-5": "body_temperature",
+    "8867-4": "heart_rate",
+    "9279-1": "respiratory_rate",
+    "85354-9": "blood_pressure",
+    "2708-6": "spo2",
+}
+
+# Parser extracts observations and routes to vitals vs labs
+if code in VITAL_CODES:
+    ctx.vitals.append(Vital(name=VITAL_CODES[code], value=value_str, unit=unit))
+else:
+    ctx.labs.append(LabResult(name=display, value=value_str, unit=unit))
+```
+
+<Note>
+  **FHIR Compliance**: Supports FHIR R4 only. The parser is lightweight and extracts only clinically relevant resources. Custom extensions are preserved in `raw_text`.
+</Note>
+
+---
+
+## EHR Files (PDF, CSV)
+
+Upload PDF or CSV documents from your EHR system via `/api/upload/ehr`.
+
+<Steps>
+  <Step title="Upload Document">
+    Send the file as a multipart/form-data request.
+
+    ```bash
+    curl -X POST https://api.clinicalpilot.ai/api/upload/ehr \
+      -F "file=@patient_chart.pdf"
+    ```
+  </Step>
+
+  <Step title="Parser Extracts Text">
+    - **PDF**: Uses PyPDF2 (fallback: Unstructured.io)
+    - **CSV**: Column-based extraction (auto-detects headers)
+
+    ```python backend/input_layer/ehr_parser.py:88
+    # PDF extraction
+    from PyPDF2 import PdfReader
+
+    reader = PdfReader(io.BytesIO(file_bytes))
+    pages = [page.extract_text() for page in reader.pages]
+    text = "\n\n".join(pages)
+    ```
+  </Step>
+
+  <Step title="Entity Extraction">
+    Regex-based extraction identifies:
+    - Medications (drug name + dosage patterns)
+    - Conditions (ICD codes, common abbreviations like HTN, DM2)
+    - Vitals (BP, HR, temp, SpO2)
+    - Labs (troponin, WBC, creatinine, etc.)
+
+    ```python backend/input_layer/text_parser.py:60
+    # Medication regex pattern
+    med_patterns = [
+        r"(\b[a-zA-Z]{4,20})\s+(\d+\s*(?:mg|mcg|g|ml|units?))\s*((?:BID|TID|QID|daily)?)",
+    ]
+    ```
+  </Step>
+
+  <Step title="Returns PatientContext">
+    All parsers output the same unified schema:
+
+    ```json
+    {
+      "patient_context": {
+        "age": 68,
+        "gender": "male",
+        "conditions": [{"display": "Hypertension"}],
+        "medications": [{"name": "Lisinopril", "dose": "20mg", "frequency": "daily"}],
+        "labs": [{"name": "Creatinine", "value": "1.8", "unit": "mg/dL"}]
+      },
+      "summary": "68-year-old male patient\nPMH: Hypertension\nMedications: Lisinopril 20mg daily..."
+    }
+    ```
+  </Step>
+</Steps>
+
+### CSV Format Requirements
+
+The CSV parser auto-detects common column names:
+
+| Column Name | Maps To | Example Value |
+|-------------|---------|---------------|
+| `age` | Demographics | `68` |
+| `gender` or `sex` | Demographics | `male` |
+| `diagnosis` or `condition` | Conditions | `Type 2 Diabetes Mellitus` |
+| `medication` or `drug` | Medications | `Metformin` |
+| `dose` or `dosage` | Medication dose | `1000mg` |
+| `lab` or `test` | Lab results | `HbA1c` |
+| `value` or `result` | Lab value | `7.2` |
+| `unit` | Lab unit | `%` |
+
+---
+
+## Free Text Input
+
+Submit natural language clinical notes directly. The text parser uses **regex + heuristics** to extract structured data.
+
+<Tabs>
+  <Tab title="cURL">
+    ```bash
+    curl -X POST https://api.clinicalpilot.ai/api/analyze \
+      -H "Content-Type: application/json" \
+      -d '{
+        "text": "68 yo male with HTN, DM2. Medications: Lisinopril 20mg daily, Metformin 1000mg BID. BP 145/92, HR 88, glucose 180 mg/dL. Presenting with dizziness and fatigue for 3 days."
+      }'
+    ```
+  </Tab>
+
+  <Tab title="Python">
+    ```python
+    import requests
+
+    response = requests.post(
+        "https://api.clinicalpilot.ai/api/analyze",
+        json={
+            "text": "68 yo male with HTN, DM2. Medications: Lisinopril 20mg daily, Metformin 1000mg BID. BP 145/92, HR 88, glucose 180 mg/dL. Presenting with dizziness and fatigue for 3 days."
+        }
+    )
+
+    soap = response.json()["soap"]
+    print(soap["assessment"])
+    ```
+  </Tab>
+
+  <Tab title="JavaScript">
+    ```javascript
+    const response = await fetch("https://api.clinicalpilot.ai/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text: "68 yo male with HTN, DM2. Medications: Lisinopril 20mg daily, Metformin 1000mg BID. BP 145/92, HR 88, glucose 180 mg/dL. Presenting with dizziness and fatigue for 3 days."
+      })
+    });
+
+    const { soap } = await response.json();
+    console.log(soap.assessment);
+    ```
+  </Tab>
+</Tabs>
+
+### Extraction Rules
+
+The text parser recognizes:
+
+<AccordionGroup>
+  <Accordion title="Demographics" icon="user">
+    - **Age**: `68 yo`, `68-year-old`, `68 y.o.`
+    - **Gender**: Keywords like `male`, `female`, `man`, `woman`, `he`, `she`
+  </Accordion>
+
+  <Accordion title="Medications" icon="pills">
+    - Pattern: `drug_name dose frequency`
+    - Examples: `Lisinopril 20mg daily`, `Metformin 1000mg BID`, `Aspirin 81mg PRN`
+    - Section headers: "Medications:", "Current Meds:"
+  </Accordion>
+
+  <Accordion title="Conditions" icon="disease">
+    - Common abbreviations: `HTN` → Hypertension, `DM2` → Type 2 Diabetes, `CAD` → Coronary Artery Disease
+    - History patterns: "history of", "h/o", "diagnosed with"
+  </Accordion>
+
+  <Accordion title="Vitals" icon="heartbeat">
+    - **BP**: `BP 145/92`, `BP: 120/80 mmHg`
+    - **HR**: `HR 88`, `heart rate 72 bpm`
+    - **Temp**: `temp 98.6°F`, `temperature 37.2°C`
+    - **SpO2**: `SpO2 95%`, `O2 sat 98%`
+  </Accordion>
+
+  <Accordion title="Labs" icon="flask">
+    - Common labs: troponin, WBC, Hgb, creatinine, BUN, eGFR, glucose, HbA1c, Na, K, D-dimer, BNP, lactate
+    - Pattern: `lab_name: value unit` (e.g., `glucose: 180 mg/dL`)
+  </Accordion>
+
+  <Accordion title="Allergies" icon="triangle-exclamation">
+    - Keywords: "allergic to", "allergy:", "allergies:"
+    - NKDA detection: "NKDA", "no known drug allergies"
+  </Accordion>
+</AccordionGroup>
+
+<Warning>
+  **PHI Anonymization**: All text inputs are automatically scrubbed by **Microsoft Presidio** before parsing. See [Safety System](/concepts/safety-system) for details.
+</Warning>
+
+---
+
+## Voice Input
+
+Voice transcription uses the same text parser as free text input.
+
+<Info>
+  **Future Feature**: Whisper STT integration is planned. Currently, you must transcribe audio separately and submit as text.
+</Info>
+
+### Workflow
+
+<Steps>
+  <Step title="Transcribe Audio">
+    Use Whisper API or your EHR's built-in dictation:
+
+    ```python
+    import openai
+
+    with open("clinical_note.mp3", "rb") as audio:
+        transcript = openai.Audio.transcribe("whisper-1", audio)
+    ```
+  </Step>
+
+  <Step title="Submit Transcript">
+    Send the transcribed text to `/api/analyze`:
+
+    ```python
+    response = requests.post(
+        "https://api.clinicalpilot.ai/api/analyze",
+        json={"text": transcript["text"]}
+    )
+    ```
+  </Step>
+</Steps>
+
+---
+
+## Unified PatientContext Schema
+
+All parsers output this **Pydantic model** (`backend/models/patient.py`):
+
+```python
+class PatientContext(BaseModel):
+    # Demographics
+    age: Optional[int] = None
+    gender: Gender = Gender.UNKNOWN
+    weight_kg: Optional[float] = None
+    height_cm: Optional[float] = None
+
+    # Clinical data
+    conditions: list[Condition] = []
+    medications: list[Medication] = []
+    labs: list[LabResult] = []
+    vitals: list[Vital] = []
+    allergies: list[Allergy] = []
+
+    # Prompts & raw text
+    current_prompt: str = ""  # The clinical question
+    raw_text: str = ""        # Anonymized full text
+
+    # Metadata
+    source_type: str = "text"  # "fhir", "ehr_pdf", "ehr_csv", "text"
+    timestamp: str = "2026-03-03T10:15:00Z"
+```
+
+This schema is the **single source of truth** consumed by all agents (Clinical, Literature, Safety).
+
+---
+
+## Best Practices
+
+<CardGroup cols={2}>
+  <Card title="Use FHIR for Integration" icon="plug">
+    If your EHR supports FHIR R4, use it for the most accurate data mapping.
+  </Card>
+  <Card title="Include Context in Free Text" icon="align-left">
+    Add patient history, vitals, and current symptoms for better analysis quality.
+  </Card>
+  <Card title="Check PHI Before Upload" icon="shield">
+    Presidio auto-scrubs PHI, but review sensitive documents before submission.
+  </Card>
+  <Card title="Combine Formats" icon="layer-group">
+    You can submit a FHIR bundle + free-text addendum by merging `patient_context` with `text`.
+  </Card>
+</CardGroup>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Emergency Mode" icon="siren" href="/guides/emergency-mode">
+    Fast-path triage for time-critical cases
+  </Card>
+  <Card title="AI Chat" icon="comments" href="/guides/ai-chat">
+    Ask follow-up questions about cases
+  </Card>
+</CardGroup>

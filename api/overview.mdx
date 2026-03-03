@@ -1,0 +1,144 @@
+---
+title: 'API Overview'
+description: 'Base URL, authentication, and common patterns for the ClinicalPilot REST API'
+icon: 'book'
+---
+
+## Base URL
+
+All API requests are made to:
+
+```
+http://localhost:8000
+```
+
+For production deployments, replace with your server's domain.
+
+## Authentication
+
+ClinicalPilot does not currently enforce authentication at the API layer. All endpoints are publicly accessible when the server is running.
+
+<Warning>
+  In production environments, you should add authentication middleware or deploy behind a secure gateway.
+</Warning>
+
+## API Key Configuration
+
+ClinicalPilot requires an OpenAI or Groq API key to function. You can provide API keys in two ways:
+
+### 1. Environment Variables (Persistent)
+
+Add to your `.env` file:
+
+```bash
+OPENAI_API_KEY=sk-...
+GROQ_API_KEY=gsk_...
+```
+
+### 2. Runtime Configuration (Session Only)
+
+Use the `/api/set-api-key` endpoint to set keys at runtime:
+
+```bash
+curl -X POST http://localhost:8000/api/set-api-key \
+  -H "Content-Type: application/json" \
+  -d '{
+    "openai_api_key": "sk-...",
+    "groq_api_key": "gsk_..."
+  }'
+```
+
+<Note>
+  Runtime-configured keys are stored in memory only and will be lost when the server restarts.
+</Note>
+
+## Common Request Patterns
+
+### Content Type
+
+All POST requests should include:
+
+```
+Content-Type: application/json
+```
+
+### Response Format
+
+All responses are JSON-encoded. Successful responses return HTTP 200 with a JSON body. Errors return appropriate HTTP status codes (400, 500, 503) with error details:
+
+```json
+{
+  "detail": "Error message here"
+}
+```
+
+## Health Check
+
+Use the health endpoint to verify the server is running:
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+**Response:**
+
+```json
+{
+  "status": "ok",
+  "service": "clinicalpilot",
+  "version": "1.0.0",
+  "model": "gpt-4o",
+  "local_llm": false
+}
+```
+
+## Configuration Status
+
+Check which LLM providers are configured:
+
+```bash
+curl http://localhost:8000/api/config-status
+```
+
+**Response:**
+
+```json
+{
+  "has_openai_key": true,
+  "has_groq_key": false,
+  "use_local_llm": false,
+  "active_provider": "openai",
+  "openai_model": "gpt-4o",
+  "groq_model": "llama-3.3-70b-versatile"
+}
+```
+
+## Rate Limits
+
+ClinicalPilot does not enforce rate limits. However, you are subject to the rate limits of your chosen LLM provider (OpenAI, Groq, or Ollama).
+
+## Error Handling
+
+| Status Code | Description |
+|-------------|-------------|
+| 200 | Success |
+| 400 | Bad Request - Invalid input |
+| 500 | Internal Server Error - Processing failed |
+| 503 | Service Unavailable - No API key configured |
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Analyze Endpoint" icon="stethoscope" href="/api/analyze">
+    Full multi-agent clinical analysis pipeline
+  </Card>
+  <Card title="Emergency Endpoint" icon="siren" href="/api/emergency">
+    Fast-path triage for emergency scenarios
+  </Card>
+  <Card title="Chat Endpoint" icon="comments" href="/api/chat">
+    AI-powered clinical decision support chat
+  </Card>
+  <Card title="Upload Endpoints" icon="upload" href="/api/upload">
+    Upload FHIR bundles or EHR documents
+  </Card>
+</CardGroup>

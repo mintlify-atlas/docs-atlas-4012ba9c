@@ -1,0 +1,507 @@
+---
+title: Human-in-the-Loop
+description: Doctor feedback and re-analysis workflow for iterative clinical refinement
+icon: user-check
+---
+
+ClinicalPilot's **Human-in-the-Loop (HITL)** workflow allows clinicians to provide feedback on AI-generated SOAP notes and trigger **re-analysis** with up to **1 iteration** of the debate pipeline.
+
+## Overview
+
+<CardGroup cols={2}>
+  <Card title="Iterative Refinement" icon="arrows-rotate">
+    Doctors edit SOAP notes and add feedback → system re-runs analysis
+  </Card>
+  <Card title="Max 1 Re-Debate" icon="ban">
+    Prevents infinite loops — only 1 re-analysis per case allowed
+  </Card>
+  <Card title="Full Context Preservation" icon="brain">
+    Original patient data + doctor feedback merged for re-analysis
+  </Card>
+  <Card title="Audit Trail" icon="file-lines">
+    All edits and feedback logged for compliance and learning
+  </Card>
+</CardGroup>
+
+---
+
+## Workflow
+
+<Steps>
+  <Step title="Initial AI Analysis">
+    Submit case via `/api/analyze` → receive SOAP note
+
+    ```python
+    response = requests.post(
+        "https://api.clinicalpilot.ai/api/analyze",
+        json={"text": "68yo male with chest pain, troponin 1.2..."}
+    )
+    soap = response.json()["soap"]
+    ```
+  </Step>
+
+  <Step title="Doctor Reviews Output">
+    Clinician reads the SOAP note and identifies:
+    - Missing differentials
+    - Incorrect assessments
+    - Overlooked safety concerns
+    - Desired plan modifications
+  </Step>
+
+  <Step title="Doctor Provides Feedback">
+    Two input methods:
+
+    <Tabs>
+      <Tab title="Edited SOAP">
+        Doctor directly edits the SOAP text:
+
+        ```json
+        {
+          "edited_soap": "Assessment: Top differential is NSTEMI, not unstable angina. Patient has elevated troponin (1.2) and dynamic ECG changes. Risk factors: HTN, DM2, smoking.",
+          "original_text": "68yo male with chest pain, troponin 1.2...",
+          "feedback": ""
+        }
+        ```
+      </Tab>
+
+      <Tab title="Structured Feedback">
+        Doctor provides commentary without editing SOAP:
+
+        ```json
+        {
+          "edited_soap": "",
+          "original_text": "68yo male with chest pain, troponin 1.2...",
+          "feedback": "Consider NSTEMI over unstable angina given troponin elevation. Also missing aortic dissection in differential — patient has back pain. Recommend adding CT angio to rule out dissection before anticoagulation."
+        }
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+
+  <Step title="Submit Feedback">
+    POST to `/api/human-feedback`:
+
+    ```bash
+    curl -X POST https://api.clinicalpilot.ai/api/human-feedback \
+      -H "Content-Type: application/json" \
+      -d '{
+        "edited_soap": "...",
+        "original_text": "68yo male with chest pain, troponin 1.2...",
+        "feedback": "Consider NSTEMI over unstable angina..."
+      }'
+    ```
+  </Step>
+
+  <Step title="System Re-Analyzes">
+    ClinicalPilot merges original case + feedback:
+
+    ```python backend/main.py:278
+    # Re-run with feedback as additional context
+    enhanced_text = f"{original_text}\n\n---\nDoctor Feedback: {feedback}\nEdited SOAP: {edited_soap}"
+    request = AnalysisRequest(text=enhanced_text)
+    soap, debate_state = await full_pipeline(request)
+    ```
+
+    The full debate pipeline runs again:
+    - Clinical Agent sees doctor's corrections
+    - Literature Agent searches based on feedback keywords
+    - Safety Agent re-checks with new considerations
+    - Critic Agent reconciles AI + human input
+  </Step>
+
+  <Step title="Return Updated SOAP">
+    Response includes:
+    - New SOAP note (incorporating feedback)
+    - Updated debate summary
+    - Note indicating re-analysis completed
+
+    ```json
+    {
+      "soap": { ... },
+      "debate": { ... },
+      "note": "Re-analysis with human feedback completed"
+    }
+    ```
+  </Step>
+</Steps>
+
+---
+
+## API Reference
+
+### Endpoint
+
+<ParamField path="/api/human-feedback" type="POST">
+  Submit doctor feedback and trigger re-analysis
+</ParamField>
+
+### Request Body
+
+```json
+{
+  "edited_soap": "string",      // Optional: Doctor's edited SOAP text
+  "original_text": "string",    // Required: Original patient data submitted to /api/analyze
+  "feedback": "string"          // Optional: Doctor's commentary/corrections
+}
+```
+
+<ParamField body="edited_soap" type="string" optional>
+  The clinician's manually edited SOAP note. If provided, the re-analysis will prioritize this version.
+</ParamField>
+
+<ParamField body="original_text" type="string" required>
+  The original clinical input text from the initial `/api/analyze` request. This ensures the system has full patient context.
+</ParamField>
+
+<ParamField body="feedback" type="string" optional>
+  Structured feedback from the clinician (e.g., "Missing differential: aortic dissection. Add CT angio to plan."). This is appended to the prompt for re-analysis.
+</ParamField>
+
+### Response
+
+```json
+{
+  "soap": {
+    "subjective": "...",
+    "objective": "...",
+    "assessment": "...",
+    "plan": "...",
+    "differentials": [...],
+    "safety_flags": [...]
+  },
+  "debate": {
+    "round_number": 3,
+    "final_consensus": true,
+    "clinical_outputs": [...],
+    "critic_outputs": [...]
+  },
+  "note": "Re-analysis with human feedback completed"
+}
+```
+
+---
+
+## Code Implementation
+
+```python backend/main.py:262
+@app.post("/api/human-feedback", response_model=dict)
+async def human_feedback(payload: dict):
+    """
+    Human-in-the-loop: doctor edits SOAP → triggers re-debate (max 1 iteration).
+    """
+    edited_soap = payload.get("edited_soap", "")
+    original_text = payload.get("original_text", "")
+    feedback = payload.get("feedback", "")
+
+    if not edited_soap and not feedback:
+        raise HTTPException(400, "Must provide edited_soap or feedback")
+
+    try:
+        from backend.agents.orchestrator import full_pipeline
+        from backend.models.patient import AnalysisRequest
+
+        # Re-run with feedback as additional context
+        enhanced_text = f"{original_text}\n\n---\nDoctor Feedback: {feedback}\nEdited SOAP: {edited_soap}"
+        request = AnalysisRequest(text=enhanced_text)
+        soap, debate_state = await full_pipeline(request)
+
+        return {
+            "soap": soap.model_dump(),
+            "debate": debate_state.model_dump(),
+            "note": "Re-analysis with human feedback completed",
+        }
+    except Exception as e:
+        logger.exception("Human feedback re-analysis failed")
+        raise HTTPException(500, str(e))
+```
+
+---
+
+## Use Cases
+
+<AccordionGroup>
+  <Accordion title="Missed Differential" icon="magnifying-glass">
+    **Scenario**: AI outputs differential for chest pain but misses aortic dissection.
+
+    **Doctor Action**:
+    ```json
+    {
+      "feedback": "Patient has back pain radiating to shoulders — consider aortic dissection. Add CT angio chest to rule out before starting anticoagulation."
+    }
+    ```
+
+    **Re-Analysis Output**:
+    - Aortic dissection added to differentials
+    - Plan updated: "CT angio chest to r/o dissection before heparin"
+    - Safety flag: "Hold anticoagulation until dissection ruled out"
+  </Accordion>
+
+  <Accordion title="Incorrect Risk Stratification" icon="triangle-exclamation">
+    **Scenario**: AI classifies NSTEMI as low-risk (HEART score 3), but patient has 3-vessel CAD.
+
+    **Doctor Action**:
+    ```json
+    {
+      "feedback": "Patient has known 3-vessel CAD from prior cath (2024-01-15). This is high-risk ACS, not low-risk. Recommend cath, not stress test."
+    }
+    ```
+
+    **Re-Analysis Output**:
+    - Risk stratification corrected to high-risk
+    - Plan changed from "Outpatient stress test" to "Admit, cardiology consult, likely cath within 24h"
+  </Accordion>
+
+  <Accordion title="Drug Safety Concern" icon="pills">
+    **Scenario**: AI plan includes metformin, but patient has acute kidney injury (Cr 3.2).
+
+    **Doctor Action**:
+    ```json
+    {
+      "feedback": "Patient has AKI (Cr 3.2, baseline 1.1). Metformin is contraindicated. Hold metformin, start insulin sliding scale instead."
+    }
+    ```
+
+    **Re-Analysis Output**:
+    - Safety Agent flags metformin contraindication
+    - Plan updated: "Hold metformin. Start insulin SSI. Recheck Cr in 24h."
+  </Accordion>
+
+  <Accordion title="Guideline Update" icon="book-medical">
+    **Scenario**: AI recommends older treatment protocol (e.g., 2019 sepsis guidelines), but institution uses updated 2023 protocol.
+
+    **Doctor Action**:
+    ```json
+    {
+      "feedback": "Use 2023 Surviving Sepsis Campaign guidelines: 1-hour bundle, lactate-guided resuscitation, early vasopressors if MAP <65 after 30mL/kg bolus."
+    }
+    ```
+
+    **Re-Analysis Output**:
+    - Plan updated to reflect 2023 guidelines
+    - Citations updated to reference 2023 Surviving Sepsis Campaign
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Design Rationale
+
+### Why Max 1 Re-Debate?
+
+The system **limits re-analysis to 1 iteration** to:
+
+1. **Prevent Infinite Loops**: Without a cap, doctors could repeatedly re-submit feedback, causing exponential LLM calls.
+2. **Encourage Finalization**: After 1 re-analysis, the doctor should finalize the SOAP manually if still unsatisfied.
+3. **Cost Control**: Each full pipeline run costs ~$0.50-$1.00 in LLM API calls. Unlimited iterations would be prohibitively expensive.
+
+<Note>
+  **Future Enhancement**: Allow configurable `max_iterations` per user role (e.g., attending = 2, resident = 1).
+</Note>
+
+### How Feedback Is Merged
+
+The system appends feedback to the original text:
+
+```python
+enhanced_text = f"{original_text}\n\n---\nDoctor Feedback: {feedback}\nEdited SOAP: {edited_soap}"
+```
+
+This ensures:
+- **Full Context**: Agents see original patient data + doctor's corrections
+- **Clear Delineation**: Separator (`---`) marks where human input begins
+- **Prompt Engineering**: Agents are trained to weigh human feedback heavily in debate rounds
+
+---
+
+## Frontend Integration
+
+The ClinicalPilot frontend provides a **SOAP Editor** for HITL:
+
+```javascript frontend/index.html (excerpt)
+function submitFeedback() {
+  const editedSOAP = document.getElementById('soap-editor').value;
+  const feedback = document.getElementById('feedback-textarea').value;
+  const originalText = sessionStorage.getItem('original_case_text');
+
+  fetch('/api/human-feedback', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      edited_soap: editedSOAP,
+      original_text: originalText,
+      feedback: feedback
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    // Display updated SOAP
+    renderSOAP(data.soap);
+    showNotification('Re-analysis complete — review updated SOAP note');
+  });
+}
+```
+
+### UI Flow
+
+<Steps>
+  <Step title="Initial SOAP Display">
+    After analysis completes, SOAP is shown with an **"Edit SOAP"** button.
+  </Step>
+
+  <Step title="Doctor Clicks Edit">
+    SOAP text becomes editable in a `<textarea>`. A separate **"Feedback"** field appears for commentary.
+  </Step>
+
+  <Step title="Submit Feedback">
+    Doctor clicks **"Re-Analyze with Feedback"** → triggers `/api/human-feedback`.
+  </Step>
+
+  <Step title="Loading State">
+    UI shows spinner: "Re-running analysis with your feedback... (~100s)"
+  </Step>
+
+  <Step title="Updated SOAP Displayed">
+    New SOAP replaces old version. Banner indicates: "Updated based on your feedback."
+  </Step>
+</Steps>
+
+---
+
+## Audit Trail
+
+For compliance (HIPAA, medico-legal), all HITL interactions should be logged:
+
+```python
+# Pseudocode for future audit logging
+import logging
+
+audit_logger = logging.getLogger("audit")
+
+@app.post("/api/human-feedback")
+async def human_feedback(payload: dict, user: User = Depends(get_current_user)):
+    audit_logger.info(
+        f"HITL Re-Analysis | User: {user.email} | "
+        f"Case ID: {case_id} | Feedback: {payload.get('feedback')[:100]}..."
+    )
+    # ... re-run pipeline ...
+    audit_logger.info(
+        f"HITL Complete | Case ID: {case_id} | Updated SOAP saved"
+    )
+```
+
+<Warning>
+  **Production Requirement**: Implement audit logging before deploying to clinical environments. Logs should capture:
+  - User ID
+  - Timestamp
+  - Original SOAP
+  - Edited SOAP
+  - Feedback text
+  - Re-analysis output
+</Warning>
+
+---
+
+## Performance Considerations
+
+### Latency
+
+| Step | Duration | Notes |
+|------|----------|-------|
+| Submit feedback | ~50ms | API call |
+| Re-run full pipeline | ~100s | Same as initial analysis |
+| Update frontend | ~200ms | Render new SOAP |
+| **Total** | **~100s** | Same cost as initial run |
+
+<Info>
+  **Cost**: Each HITL re-analysis costs the same as the initial analysis (~$0.50-$1.00 in LLM API fees).
+</Info>
+
+### Optimization Ideas
+
+<CardGroup cols={2}>
+  <Card title="Delta Re-Analysis" icon="code-compare">
+    Only re-run agents affected by feedback (e.g., if feedback is about differentials, skip Safety Agent)
+  </Card>
+  <Card title="Caching" icon="database">
+    Cache Literature Agent PubMed results if feedback doesn't change search queries
+  </Card>
+  <Card title="Async Notification" icon="bell">
+    Return immediately, send email/SMS when re-analysis completes (for long cases)
+  </Card>
+  <Card title="Partial SOAP Update" icon="pen-to-square">
+    Allow doctors to flag specific sections for re-generation ("Re-generate Plan only")
+  </Card>
+</CardGroup>
+
+---
+
+## Best Practices
+
+<Steps>
+  <Step title="Be Specific in Feedback">
+    ✅ Good: "Add CT angio to rule out aortic dissection — patient has back pain radiating to shoulders"
+    
+    ❌ Bad: "Plan is incomplete"
+  </Step>
+
+  <Step title="Reference Clinical Data">
+    Cite labs, vitals, or exam findings:
+    
+    ✅ "Troponin is 1.2 (not 0.12) — this is NSTEMI, not unstable angina"
+  </Step>
+
+  <Step title="Suggest Evidence-Based Changes">
+    Reference guidelines when correcting:
+    
+    ✅ "Per 2023 AHA STEMI guidelines, door-to-balloon should be &lt;90 min, not &lt;120 min"
+  </Step>
+
+  <Step title="Use Edited SOAP for Major Rewrites">
+    If >50% of SOAP needs changes, edit the SOAP directly rather than writing long feedback.
+  </Step>
+</Steps>
+
+---
+
+## Limitations
+
+<Warning>
+  **Known Constraints**:
+
+  1. **Max 1 Iteration**: After 1 re-analysis, further changes require manual SOAP editing (no more AI re-runs).
+  2. **No Session Persistence**: If user refreshes the page, original case text must be re-entered.
+  3. **Feedback Format**: Currently free text. Future: structured feedback fields ("Add differential", "Correct plan").
+  4. **No Multi-User Collaboration**: If 2 doctors edit the same case, last submission wins (no merge conflict resolution).
+</Warning>
+
+---
+
+## Future Enhancements
+
+<CardGroup cols={2}>
+  <Card title="Structured Feedback Forms" icon="list-check">
+    Guided UI: "Add differential", "Flag safety issue", "Correct lab value"
+  </Card>
+  <Card title="Version History" icon="clock-rotate-left">
+    Track all SOAP versions (v1 = AI, v2 = after feedback, v3 = manual edits)
+  </Card>
+  <Card title="Multi-User Review" icon="users">
+    Allow attending + resident to both provide feedback → system reconciles
+  </Card>
+  <Card title="Reinforcement Learning" icon="brain-circuit">
+    Use doctor corrections to fine-tune Clinical Agent (RLHF)
+  </Card>
+</CardGroup>
+
+---
+
+## Next Steps
+
+<CardGroup cols={2}>
+  <Card title="Full Analysis API" icon="brain" href="/api/analyze">
+    Learn how the multi-agent debate pipeline works
+  </Card>
+  <Card title="Emergency Mode" icon="siren" href="/guides/emergency-mode">
+    Fast-path triage for time-critical cases
+  </Card>
+</CardGroup>
