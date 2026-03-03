@@ -1,0 +1,128 @@
+{
+  "projectType": "ai-ml",
+  "projectName": "ClinicalPilot",
+  "projectDescription": "Multi-agent clinical decision support system with debate-driven reasoning and SOAP note generation",
+  "theme": "linden",
+  "primaryColor": "#2563eb",
+  "lightColor": "#60a5fa",
+  "darkColor": "#1e40af",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Core Concepts",
+            "pages": [
+              "concepts/architecture",
+              "concepts/multi-agent-debate",
+              "concepts/agent-types",
+              "concepts/safety-system"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/input-formats",
+              "guides/emergency-mode",
+              "guides/ai-chat",
+              "guides/medical-imaging",
+              "guides/human-in-the-loop"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "REST API",
+            "pages": [
+              "api/overview",
+              "api/analyze",
+              "api/emergency",
+              "api/chat",
+              "api/upload",
+              "api/safety-check"
+            ]
+          },
+          {
+            "group": "WebSocket",
+            "pages": [
+              "api/websocket-streaming"
+            ]
+          },
+          {
+            "group": "Data Models",
+            "pages": [
+              "api/models/patient-context",
+              "api/models/soap-note",
+              "api/models/agent-outputs"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Development",
+        "groups": [
+          {
+            "group": "Advanced",
+            "pages": [
+              "development/local-llm",
+              "development/rag-setup",
+              "development/observability",
+              "development/testing"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/production",
+              "deployment/docker",
+              "deployment/hipaa-compliance"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-agent debate system with Clinical, Literature, and Safety agents",
+    "Emergency triage mode with ESI scoring (<5s response time)",
+    "Medical error prevention panel with drug interaction detection",
+    "FHIR R4, EHR, and free-text input parsing with PHI anonymization",
+    "Real-time WebSocket streaming for analysis pipeline",
+    "RAG pipeline with LanceDB vector store and PubMed integration",
+    "AI Chat with Groq/Llama 3.3 70B for clinical Q&A",
+    "Medical imaging classifiers integration",
+    "Human-in-the-loop feedback system",
+    "LangSmith observability and tracing"
+  ],
+  "publicApiSurface": [
+    "POST /api/analyze - Full multi-agent debate pipeline",
+    "POST /api/emergency - Emergency triage mode",
+    "POST /api/chat - AI conversational assistant",
+    "POST /api/upload/fhir - FHIR R4 bundle upload",
+    "POST /api/upload/ehr - PDF/CSV EHR document upload",
+    "POST /api/human-feedback - Doctor edits and re-analysis",
+    "GET /api/safety-check - Drug interaction lookup",
+    "GET /api/classifiers - List medical imaging tools",
+    "GET /api/health - Health check",
+    "WS /ws/analyze - WebSocket streaming analysis",
+    "Clinical Agent - Differential diagnosis and SOAP drafting",
+    "Literature Agent - PubMed search and RAG retrieval",
+    "Safety Agent - Drug interactions and contraindications",
+    "Critic Agent - Multi-round debate validation",
+    "Synthesizer - Final SOAP note generation",
+    "Emergency Agent - Fast-path triage",
+    "Medical Error Prevention Panel - Parallel safety checks"
+  ]
+}
